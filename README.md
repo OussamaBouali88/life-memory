@@ -69,6 +69,9 @@ cover that prefix.
 
 ### Tenant isolation (required for LM-221+)
 
+API routes must also enforce ownership at the edge with `requireOwnership` and the user-scoped
+store reads; see [docs/account-isolation.md](./docs/account-isolation.md).
+
 The repository layer must scope every query by the authenticated `userId`:
 `where: { id, userId }` for `Memory`, `Category`, `Tag` and `Conversation`, and same-owner checks
 before attaching a `categoryId` or `tagIds`. Shared Zod schemas validate those ids as UUIDs, and

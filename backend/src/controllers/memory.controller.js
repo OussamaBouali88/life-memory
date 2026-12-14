@@ -11,8 +11,8 @@ export async function listMemories(req, res) {
 }
 
 export async function getMemory(req, res) {
-  const memory = await memoryService.getMemory(req.user, req.params.id);
-  res.json({ memory });
+  // The ownership guard loaded this row for req.user; never trust a raw id here.
+  res.json({ memory: req.resource });
 }
 
 export async function updateMemory(req, res) {

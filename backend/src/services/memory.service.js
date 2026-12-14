@@ -57,15 +57,6 @@ async function assertRelationsOwned(user, input) {
   }
 }
 
-/** A missing memory and someone else's memory look identical (404). */
-async function findOwnedMemory(user, id) {
-  const memory = await db.findMemoryById(id);
-  if (!memory || memory.userId !== user.id) {
-    throw new HttpError(404, 'Memory not found');
-  }
-  return memory;
-}
-
 export async function createMemory(user, input) {
   await assertRelationsOwned(user, input);
   const memory = toMemory(user, input);
@@ -81,10 +72,6 @@ export async function listMemories(user, { page = 1, limit = 20 } = {}) {
     limit,
     total: all.length,
   };
-}
-
-export async function getMemory(user, id) {
-  return findOwnedMemory(user, id);
 }
 
 export async function updateMemory(user, id, input) {

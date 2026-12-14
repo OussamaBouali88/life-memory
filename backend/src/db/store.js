@@ -191,6 +191,16 @@ export const db = {
     return read((state) => state.memories.find((memory) => memory.id === id) ?? null);
   },
 
+  /** Ownership-aware read: a foreign or missing id is simply not found (LM-232). */
+  findMemoryForUser(id, userId) {
+    return read(
+      (state) =>
+        state.memories.find(
+          (memory) => memory.id === id && memory.userId === userId,
+        ) ?? null,
+    );
+  },
+
   updateMemory(id, userId, patch) {
     // Ownership is checked inside the serialized write, not in a separate read,
     // so the row cannot disappear (or change owner) between check and write.
