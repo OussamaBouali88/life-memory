@@ -25,6 +25,11 @@ export function requireOwnership(loadOwned, { param = 'id', attachAs = 'resource
         return res.status(404).json({ error: 'Not found' });
       }
 
+      // Even if a future loader forgets to scope its query, the row must still
+      // belong to the caller. assertOwned throws the same 404, so the response
+      // is identical for a missing and a foreign id.
+      assertOwned(resource, req.user.id);
+
       req[attachAs] = resource;
       next();
     } catch (error) {

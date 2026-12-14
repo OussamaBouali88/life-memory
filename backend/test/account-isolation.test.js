@@ -83,6 +83,23 @@ test('requireOwnership returns 404 for missing or foreign resources', async () =
   }
 });
 
+test('requireOwnership rejects a foreign row even from an unscoped loader', async () => {
+  // Defense in depth: if someone wires a loader that ignores userId, the guard
+  // still refuses to expose another account's row.
+  const guard = requireOwnership(async () => ({ id: 'mem-1', userId: OTHER }));
+  const req = mockRequest({ id: OWNER }, { id: 'mem-1' });
+  const res = mockResponse();
+  let forwarded;
+
+  await guard(req, res, (error) => {
+    forwarded = error;
+  });
+
+  assert.ok(forwarded instanceof HttpError);
+  assert.equal(forwarded.status, 404);
+  assert.equal(req.resource, undefined);
+});
+
 test('requireOwnership requires an authenticated caller', async () => {
   const guard = requireOwnership(async () => ({ id: 'mem-1' }));
   let error;

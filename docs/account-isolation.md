@@ -1,14 +1,17 @@
 # Account data isolation (LM-232)
 
 LIFE MEMORY stores private data, so one account must never read or mutate another's rows — even
-with a valid token and a guessed id. This PR adds an API-layer guard on top of the
-user-scoped store methods and the composite foreign keys in the Prisma migration.
+with a valid token and a guessed id. The existing code already prevented IDOR against the JSON
+store; this PR adds defense-in-depth and a reusable API-layer guard on top of the user-scoped
+store methods and the composite foreign keys in the Prisma migration.
 
 ## Enforcement layers
 
 1. **Identity comes only from the access token.** `backend/src/middleware/auth.js` verifies the
-   Bearer JWT and loads the user; handlers use `req.user.id`. Shared Zod schemas are `.strict()`,
-   so a client cannot inject a `userId` through the body.
+   Bearer JWT and loads the user; handlers use `req.user.id`. Request-body schemas such as
+   `createMemorySchema` and `updateProfileSchema` are `.strict()`, so a client cannot inject a
+   `userId` through the body. Path/query schemas (`idParamSchema`, `paginationSchema`) validate
+   their own fields but are never used to decide ownership.
 2. **Scoped reads.** `db.findMemoryForUser(id, userId)` looks up the row and the owner in one
    read. A missing row and a foreign row are indistinguishable (`null`).
 3. **Ownership guard at the edge.** `requireOwnership(loadOwned)` runs after `requireAuth`, loads
@@ -26,11 +29,15 @@ user-scoped store methods and the composite foreign keys in the Prisma migration
 
    `GET /api/memories/:id` uses this guard; its controller reads `req.resource` and never
    trusts the raw `:id` for a second lookup.
-4. **Service-layer helper.** `assertOwned(resource, userId)` throws `HttpError(404, 'Not found')`
-   for an already-loaded row owned by someone else. Use it in services that cannot use the guard.
-5. **Database constraints.** `@@unique([id, userId])` on owned models and the composite
-   `(memoryId, userId)` / `(tagId, userId)` FKs in `memory_tag` make cross-account links
-   impossible even if application code is wrong (see the Prisma migration).
+4. **Owner assertion helper.** `assertOwned(resource, userId)` throws `HttpError(404, 'Not found')`
+   for an already-loaded row owned by someone else. `requireOwnership` calls it on every row it
+   loads, so a future loader that forgets to scope its query still cannot expose another account's
+   data. Services can reuse it when they cannot use the guard.
+5. **Database constraints.** `@@unique([id, userId])` on `Memory`, `Category` and `Tag` (the
+   models with data behind them today) and the composite `(memoryId, userId)` / `(tagId, userId)`
+   FKs in `memory_tag` make cross-account links impossible even if application code is wrong
+   (see the Prisma migration). `Conversation` is currently a 501 stub and has no composite unique
+   yet; it needs one when its endpoints are implemented.
 
 Writes are already serialized inside the store: `updateMemory(id, userId, patch)`,
 `deleteMemory(id, userId)` and `setMemoryFavorite(id, userId, ...)` check ownership within the
@@ -44,10 +51,13 @@ same write, so a row cannot change owner between the check and the write.
 - [ ] Missing and foreign resources both return `404`.
 - [ ] Counts/lists are filtered by `userId` (`listMemoriesByUser`, `countMemoriesByUser`).
 - [ ] Related lookups (categories, tags) are constrained to the same `user_id`.
-- [ ] A foreign-account test exists in `backend/test/account-isolation.test.js`.
+- [ ] A foreign-account test exists in `backend/test/account-isolation.test.js`, and an HTTP-level
+      test in `backend/test/account-isolation.http.test.js` locks in the route wiring.
 
 ## Tests
 
-`npm test -w @life-memory/backend` covers: owned row attachment, foreign/missing 404s, the
-authentication precondition, `assertOwned`, and the scoped store read against the real store with
-a temporary `STORE_FILE`.
+`npm test -w @life-memory/backend` covers: owned row attachment, foreign/missing 404s, rejection
+of a foreign row returned by an unscoped loader, the authentication precondition, `assertOwned`,
+and the scoped store read against the real store with a temporary `STORE_FILE`. The HTTP test
+starts the Express app and asserts that Alice can read her memory (200) while Bob gets 404 for the
+same id — so removing the guard from the route fails CI.
