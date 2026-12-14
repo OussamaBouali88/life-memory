@@ -4,6 +4,7 @@ import {
   deleteAccount,
   forgotPassword,
   login,
+  logout,
   me,
   refresh,
   register,
@@ -31,6 +32,7 @@ const router = Router();
 router.post('/register', validate(registerSchema), register);
 router.post('/login', validate(loginSchema), login);
 router.post('/refresh', validate(refreshSchema), refresh);
+router.post('/logout', validate(refreshSchema), logout);
 
 // Password recovery + email verification (LM-227).
 router.post('/forgot-password', validate(forgotPasswordSchema), forgotPassword);

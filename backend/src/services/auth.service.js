@@ -11,15 +11,22 @@ import {
   generateToken,
   hashToken,
 } from '../lib/one-time-tokens.js';
-import { issueTokens, verifyToken } from '../lib/tokens.js';
+import { createRefreshTokenService } from '../lib/refresh-tokens.js';
+import { issueTokens } from '../lib/tokens.js';
 
 const SALT_ROUNDS = 10;
 const now = () => new Date().toISOString();
 
+const refreshTokens = createRefreshTokenService(db, {
+  ttlMs: env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000,
+});
+
+/** Every session start goes through here, so all refresh tokens are rotating. */
 async function sessionFor(user) {
+  const refreshToken = await refreshTokens.issue(user);
   return {
     user: publicUser(user),
-    tokens: issueTokens(user),
+    tokens: issueTokens(user, refreshToken),
   };
 }
 
@@ -131,19 +138,21 @@ export async function refresh(refreshToken) {
     throw new HttpError(400, 'Refresh token is required');
   }
 
-  let payload;
-  try {
-    payload = verifyToken(refreshToken, 'refresh');
-  } catch {
-    throw new HttpError(401, 'Invalid or expired refresh token');
-  }
+  // Rotation is atomic in the store. A replayed token is reported as reuse and
+  // revokes the whole chain, so a stolen token cannot silently extend a session.
+  const { user, token, expiresAt } = await refreshTokens.rotate(refreshToken);
+  return {
+    user: publicUser(user),
+    tokens: {
+      ...issueTokens(user, token),
+      refreshTokenExpiresAt: expiresAt,
+    },
+  };
+}
 
-  const user = await db.findUserById(payload.sub);
-  if (!user || (user.tokenVersion ?? 0) !== payload.ver) {
-    throw new HttpError(401, 'Session is no longer valid');
-  }
-
-  return sessionFor(user);
+/** Logout revokes the whole login chain, not just the presented token. */
+export async function logout(refreshToken) {
+  await refreshTokens.revoke(refreshToken);
 }
 
 export function getProfile(user) {
@@ -235,6 +244,9 @@ export async function resetPassword({ token, password }) {
   // any sibling reset links so only one recovery link can ever be live.
   await db.deleteAuthTokensForUser(user.id, TOKEN_TYPES.RESET_PASSWORD);
 
+  // A password reset must also end every session that predates it.
+  await refreshTokens.revokeAllForUser(user.id);
+
   // Sign the user straight back in with a brand new session.
   return sessionFor(updated);
 }
@@ -250,6 +262,9 @@ export async function changePassword(user, { currentPassword, newPassword }) {
     tokenVersion: (user.tokenVersion ?? 0) + 1,
     updatedAt: now(),
   });
+
+  // tokenVersion kills old access tokens; revoke the refresh chains as well.
+  await refreshTokens.revokeAllForUser(user.id);
 
   // Old access/refresh tokens are now invalid; hand back a fresh session.
   return sessionFor(updated);

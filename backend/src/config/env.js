@@ -10,6 +10,8 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     CORS_ORIGIN: z.string().default('http://localhost:5173'),
     JWT_SECRET: z.string().min(16).optional(),
+    // Rotating refresh token lifetime (LM-225). Access tokens stay at 15m.
+    JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
     DATABASE_URL: z.string().optional(),
 
     // Links inside transactional emails point at the web client (LM-227).

@@ -22,6 +22,7 @@ const emptyState = () => ({
   users: [],
   memories: [],
   authTokens: [],
+  refreshTokens: [],
   categories: [],
   tags: [],
 });
@@ -46,6 +47,7 @@ async function load() {
       cache.categories ??= [];
       cache.tags ??= [];
       cache.authTokens ??= [];
+      cache.refreshTokens ??= [];
       return cache;
     })();
   }
@@ -125,6 +127,7 @@ export const db = {
       state.users.splice(index, 1);
       state.memories = state.memories.filter((memory) => memory.userId !== id);
       state.authTokens = state.authTokens.filter((token) => token.userId !== id);
+      state.refreshTokens = state.refreshTokens.filter((token) => token.userId !== id);
       state.categories = state.categories.filter((category) => category.userId !== id);
       state.tags = state.tags.filter((tag) => tag.userId !== id);
       return true;
@@ -177,6 +180,88 @@ export const db = {
         (token) => token.userId !== userId || (type && token.type !== type),
       );
       return before - state.authTokens.length;
+    });
+  },
+
+  /* Rotating refresh tokens (LM-225). Raw tokens are never stored: only their
+     SHA-256 hash, computed by lib/refresh-tokens.js before reaching the store. */
+  createRefreshToken(record) {
+    return mutate((state) => {
+      state.refreshTokens.push(record);
+      return { ...record };
+    });
+  },
+
+  findRefreshTokenByHash(tokenHash) {
+    return read(
+      (state) => state.refreshTokens.find((token) => token.tokenHash === tokenHash) ?? null,
+    );
+  },
+
+  /**
+   * Rotate in one serialized write: find → validate → insert the successor →
+   * revoke the presented token. Two concurrent requests carrying the same token
+   * cannot both succeed — the second sees `revokedAt` and is reported as reuse.
+   * Reuse revokes every still-active token in the family (theft response).
+   */
+  consumeRefreshToken(tokenHash, { now, next }) {
+    return mutate((state) => {
+      const current = state.refreshTokens.find((token) => token.tokenHash === tokenHash);
+      if (!current) return { status: 'invalid' };
+      if (current.revokedAt) {
+        for (const token of state.refreshTokens) {
+          if (token.familyId === current.familyId && !token.revokedAt) {
+            token.revokedAt = now;
+          }
+        }
+        return { status: 'reuse' };
+      }
+      if (current.expiresAt <= now) return { status: 'expired' };
+
+      const nextRecord = { ...next, userId: current.userId, familyId: current.familyId };
+      state.refreshTokens.push(nextRecord);
+      current.revokedAt = now;
+      current.replacedById = nextRecord.id;
+
+      return { status: 'ok', current: { ...current }, next: { ...nextRecord } };
+    });
+  },
+
+  /** Logout: revoke the presented token's whole login chain. */
+  revokeRefreshTokenFamilyForHash(tokenHash, now) {
+    return mutate((state) => {
+      const current = state.refreshTokens.find((token) => token.tokenHash === tokenHash);
+      if (!current) return false;
+      let revoked = 0;
+      for (const token of state.refreshTokens) {
+        if (token.familyId === current.familyId && !token.revokedAt) {
+          token.revokedAt = now;
+          revoked += 1;
+        }
+      }
+      return revoked > 0;
+    });
+  },
+
+  /** Password change/reset: invalidate every session belonging to the user. */
+  revokeAllRefreshTokensForUser(userId, now) {
+    return mutate((state) => {
+      let revoked = 0;
+      for (const token of state.refreshTokens) {
+        if (token.userId === userId && !token.revokedAt) {
+          token.revokedAt = now;
+          revoked += 1;
+        }
+      }
+      return revoked;
+    });
+  },
+
+  deleteExpiredRefreshTokens(before) {
+    return mutate((state) => {
+      const beforeCount = state.refreshTokens.length;
+      state.refreshTokens = state.refreshTokens.filter((token) => token.expiresAt > before);
+      return beforeCount - state.refreshTokens.length;
     });
   },
 
