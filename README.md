@@ -166,8 +166,12 @@ fully working; the rest return `501 Not Implemented` with the ticket that will f
 | PATCH / DELETE | `/api/tags/:id` | Rename or delete a tag (LM-249) |
 | GET / POST | `/api/memories/:id/media` | List / upload media — 501 until LM-245 |
 | DELETE | `/api/memories/:id/media/:mediaId` | Delete media — 501 until LM-245 |
-| GET / POST | `/api/conversations` | AI conversations — 501 until Epic 07 |
-| GET / POST | `/api/conversations/:id/messages` | AI messages — 501 until Epic 07 |
+| GET / POST | `/api/conversations` | List / create AI conversations (LM-260) |
+| GET / POST | `/api/conversations/:id/messages` | List / send messages in an owned conversation (LM-260) |
+
+Conversation sessions and messages are persisted per user with a composite `(conversation_id,
+user_id)` foreign key; see [docs/conversations.md](./docs/conversations.md). AI retrieval and answer
+generation are still planned for LM-263–265.
 
 Categories and tags are per-user and unique by name (case-insensitive): a duplicate returns `409`.
 Deleting a category clears it from the user's memories; deleting a tag strips it from their tag
