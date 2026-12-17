@@ -53,8 +53,9 @@ test('HTTP: GET /api/memories/:id is 200 for the owner and 404 for another accou
   assert.equal(own.status, 200);
   assert.equal((await own.json()).memory.title, 'Private memory');
 
-  // This is the assertion that locks in the guard on memory.routes.js. Without
-  // requireOwnership the controller would still resolve the row and return 200.
+  // This locks in the guard on memory.routes.js. Without requireOwnership the
+  // controller (which reads req.resource) would answer with no memory, so the
+  // owner assertion above fails before we even reach Bob's 404 check.
   const foreign = await fetch(`${base}/memories/${memory.id}`, { headers: auth(bobToken) });
   assert.equal(foreign.status, 404);
   assert.deepEqual(await foreign.json(), { error: 'Not found' });
