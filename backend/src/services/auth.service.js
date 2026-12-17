@@ -23,6 +23,8 @@ const refreshTokens = createRefreshTokenService(db, {
 
 /** Every session start goes through here, so all refresh tokens are rotating. */
 async function sessionFor(user) {
+  // Opportunistic cleanup so expired/revoked rows cannot accumulate forever.
+  await refreshTokens.deleteExpired();
   const refreshToken = await refreshTokens.issue(user);
   return {
     user: publicUser(user),

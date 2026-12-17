@@ -30,6 +30,27 @@ api.interceptors.request.use((config) => {
 });
 
 let refreshing = null;
+let retrying = null;
+
+function postRefresh(refreshToken) {
+  return axios
+    .post(`${api.defaults.baseURL}/api/auth/refresh`, { refreshToken })
+    .then(({ data }) => {
+      setSession({ user: data.user, ...data.tokens });
+      return data;
+    });
+}
+
+// Another tab can refresh the same token before this one stored the successor.
+// localStorage is shared, so wait briefly for its new session and retry once.
+async function waitForOtherTabSession(session) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const latest = getSession()?.refreshToken;
+    if (latest && latest !== session.refreshToken) return postRefresh(latest);
+  }
+  throw new Error('No refreshed session from the other tab');
+}
 
 // On a 401, try the refresh token once, then replay the original request.
 api.interceptors.response.use(
@@ -54,17 +75,30 @@ api.interceptors.response.use(
     config._retry = true;
 
     try {
-      refreshing ??= axios
-        .post(`${api.defaults.baseURL}/api/auth/refresh`, { refreshToken: session.refreshToken })
-        .then(({ data }) => {
-          setSession({ user: data.user, ...data.tokens });
-          return data;
-        })
-        .finally(() => {
-          refreshing = null;
-        });
+      refreshing ??= postRefresh(session.refreshToken).finally(() => {
+        refreshing = null;
+      });
 
-      const data = await refreshing;
+      let data;
+      try {
+        data = await refreshing;
+      } catch (refreshError) {
+        if (refreshError?.response?.data?.details?.code !== 'REFRESH_ALREADY_ROTATED') {
+          clearSession();
+          return Promise.reject(refreshError);
+        }
+        // Share the retry across requests in this tab so they don't race each
+        // other with the successor the other tab just stored.
+        retrying ??= waitForOtherTabSession(session).finally(() => {
+          retrying = null;
+        });
+        try {
+          data = await retrying;
+        } catch {
+          clearSession();
+          return Promise.reject(refreshError);
+        }
+      }
       config.headers = { ...config.headers, Authorization: `Bearer ${data.accessToken}` };
       return api(config);
     } catch (refreshError) {

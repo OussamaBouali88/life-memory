@@ -201,14 +201,30 @@ export const db = {
   /**
    * Rotate in one serialized write: find → validate → insert the successor →
    * revoke the presented token. Two concurrent requests carrying the same token
-   * cannot both succeed — the second sees `revokedAt` and is reported as reuse.
-   * Reuse revokes every still-active token in the family (theft response).
+   * cannot both succeed — the second sees `revokedAt` and is reported as a
+   * duplicate within the grace window, or as reuse afterwards. Reuse revokes
+   * every still-active token in the family (theft response).
    */
-  consumeRefreshToken(tokenHash, { now, next }) {
+  consumeRefreshToken(tokenHash, { now, next, graceMs = 0 }) {
     return mutate((state) => {
       const current = state.refreshTokens.find((token) => token.tokenHash === tokenHash);
       if (!current) return { status: 'invalid' };
       if (current.revokedAt) {
+        // A second tab may replay a token that was rotated moments ago because
+        // it read the old value before the first tab stored the successor. That
+        // is a benign duplicate, not theft: leave the winner's successor alive.
+        // Replays after the grace window still revoke the whole family.
+        const successor = current.replacedById
+          ? state.refreshTokens.find((token) => token.id === current.replacedById)
+          : null;
+        const withinGrace =
+          successor &&
+          !successor.revokedAt &&
+          Date.parse(now) - Date.parse(current.revokedAt) <= graceMs;
+        if (withinGrace) {
+          return { status: 'duplicate' };
+        }
+
         for (const token of state.refreshTokens) {
           if (token.familyId === current.familyId && !token.revokedAt) {
             token.revokedAt = now;
@@ -218,7 +234,12 @@ export const db = {
       }
       if (current.expiresAt <= now) return { status: 'expired' };
 
-      const nextRecord = { ...next, userId: current.userId, familyId: current.familyId };
+      const nextRecord = {
+        ...next,
+        userId: current.userId,
+        familyId: current.familyId,
+        tokenVersion: current.tokenVersion,
+      };
       state.refreshTokens.push(nextRecord);
       current.revokedAt = now;
       current.replacedById = nextRecord.id;

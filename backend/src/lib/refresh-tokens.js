@@ -6,6 +6,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Match the existing JWT refresh lifetime unless overridden in env. */
 export const REFRESH_TOKEN_TTL_MS = 7 * DAY_MS;
 
+/** A replay this soon after rotation is a duplicate request, not a stolen token. */
+export const REUSE_GRACE_MS = 10_000;
+
 export function generateRefreshToken() {
   return randomBytes(48).toString('base64url');
 }
@@ -32,11 +35,12 @@ export function createRefreshTokenService(
   const timestamp = () => now().toISOString();
   const expiresAt = () => new Date(now().getTime() + ttlMs).toISOString();
 
-  function newRecord(userId, token, familyId = randomUUID()) {
+  function newRecord(userId, token, familyId = randomUUID(), tokenVersion = 0) {
     return {
       id: randomUUID(),
       userId,
       familyId,
+      tokenVersion,
       tokenHash: hashRefreshToken(token),
       createdAt: timestamp(),
       expiresAt: expiresAt(),
@@ -49,7 +53,11 @@ export function createRefreshTokenService(
     /** Start a new login chain (used by register/login/re-auth). */
     async issue(user, meta = {}) {
       const token = generateRefreshToken();
-      await db.createRefreshToken({ ...newRecord(user.id, token), ...meta });
+      // meta may add descriptive fields, but security fields always win.
+      await db.createRefreshToken({
+        ...meta,
+        ...newRecord(user.id, token, undefined, user.tokenVersion ?? 0),
+      });
       return token;
     },
 
@@ -58,9 +66,17 @@ export function createRefreshTokenService(
       const nextToken = generateRefreshToken();
       const result = await db.consumeRefreshToken(hashRefreshToken(refreshToken), {
         now: timestamp(),
-        next: { ...newRecord(null, nextToken), ...meta },
+        graceMs: REUSE_GRACE_MS,
+        // meta is merged first so it cannot override the record's owner/family.
+        next: { ...meta, ...newRecord(null, nextToken) },
       });
 
+      if (result.status === 'duplicate') {
+        // The winning request already issued the successor; do not revoke it.
+        throw new HttpError(401, 'Refresh token was already rotated by another request', {
+          code: 'REFRESH_ALREADY_ROTATED',
+        });
+      }
       if (result.status === 'reuse') {
         throw new HttpError(
           401,
@@ -76,7 +92,10 @@ export function createRefreshTokenService(
       }
 
       const user = await db.findUserById(result.current.userId);
-      if (!user) {
+      if (!user || (user.tokenVersion ?? 0) !== result.current.tokenVersion) {
+        // A password change bumped tokenVersion without revoking this chain.
+        // Clean up the rotation we just performed, then reject the token.
+        await db.revokeRefreshTokenFamilyForHash(hashRefreshToken(refreshToken), timestamp());
         throw new HttpError(401, 'Invalid refresh token', { code: 'INVALID_REFRESH_TOKEN' });
       }
 

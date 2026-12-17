@@ -117,8 +117,14 @@ export function AuthProvider({ children }) {
   }
 
   function logout() {
+    const refreshToken = getSession()?.refreshToken;
+    // Clear locally first so callers can navigate immediately; revoking the
+    // server-side family is best-effort and must not block logout.
     clearSession();
     setUser(null);
+    if (refreshToken) {
+      api.post('/api/auth/logout', { refreshToken }).catch(() => {});
+    }
   }
 
   const value = useMemo(
