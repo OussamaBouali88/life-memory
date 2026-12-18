@@ -40,8 +40,10 @@ export function requireOwnership(loadOwned, { param = 'id', attachAs = 'resource
 
 /** Assert an already-loaded row belongs to the caller (service-layer guard). */
 export function assertOwned(resource, userId) {
+  // Keep the body identical to the guard's missing-row response: no code or
+  // details that could distinguish a foreign row from a missing one.
   if (!resource || resource.userId !== userId) {
-    throw new HttpError(404, 'Not found', { code: 'NOT_FOUND' });
+    throw new HttpError(404, 'Not found');
   }
   return resource;
 }
