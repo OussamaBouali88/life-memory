@@ -203,7 +203,8 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories`, `/timeline`, `/assistant`, `/explore`, `/statistics` | ✅ | Navigation placeholders for later sprints |
+| `/memories`, `/timeline`, `/explore`, `/statistics` | ✅ | Navigation placeholders for later sprints |
+| `/assistant` | ✅ | Chat interface over the LM-260 conversations API; answers from memories arrive in LM-263–265 |
 | `/settings` | ✅ | Profile, password and account deletion |
 
 The app shell (LM-234) uses a persistent sidebar on large screens and an off-canvas drawer on
