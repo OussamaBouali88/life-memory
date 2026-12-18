@@ -25,6 +25,8 @@ const emptyState = () => ({
   refreshTokens: [],
   categories: [],
   tags: [],
+  conversations: [],
+  messages: [],
 });
 
 async function load() {
@@ -48,6 +50,8 @@ async function load() {
       cache.tags ??= [];
       cache.authTokens ??= [];
       cache.refreshTokens ??= [];
+      cache.conversations ??= [];
+      cache.messages ??= [];
       return cache;
     })();
   }
@@ -130,6 +134,11 @@ export const db = {
       state.refreshTokens = state.refreshTokens.filter((token) => token.userId !== id);
       state.categories = state.categories.filter((category) => category.userId !== id);
       state.tags = state.tags.filter((tag) => tag.userId !== id);
+      const conversationIds = new Set(
+        state.conversations.filter((c) => c.userId === id).map((c) => c.id),
+      );
+      state.conversations = state.conversations.filter((c) => c.userId !== id);
+      state.messages = state.messages.filter((message) => !conversationIds.has(message.conversationId));
       return true;
     });
   },
@@ -476,6 +485,72 @@ export const db = {
         }
       }
       return true;
+    });
+  },
+
+  /* AI conversations and messages (LM-260). Ownership is checked inside the
+     serialized write for messages, so a conversation cannot be deleted between
+     the check and the insert. */
+  createConversation(conversation) {
+    return mutate((state) => {
+      state.conversations.push(conversation);
+      return { ...conversation };
+    });
+  },
+
+  listConversationsByUser(userId) {
+    return read((state) =>
+      state.conversations
+        .filter((conversation) => conversation.userId === userId)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    );
+  },
+
+  findConversationForUser(id, userId) {
+    return read(
+      (state) =>
+        state.conversations.find(
+          (conversation) => conversation.id === id && conversation.userId === userId,
+        ) ?? null,
+    );
+  },
+
+  deleteConversationForUser(id, userId) {
+    return mutate((state) => {
+      const index = state.conversations.findIndex(
+        (conversation) => conversation.id === id && conversation.userId === userId,
+      );
+      if (index === -1) return false;
+
+      state.conversations.splice(index, 1);
+      state.messages = state.messages.filter((message) => message.conversationId !== id);
+      return true;
+    });
+  },
+
+  /** Returns null when the conversation is missing or belongs to another user. */
+  listMessagesForConversation(conversationId, userId) {
+    return read((state) => {
+      const conversation = state.conversations.find(
+        (item) => item.id === conversationId && item.userId === userId,
+      );
+      if (!conversation) return null;
+      return state.messages
+        .filter((message) => message.conversationId === conversationId)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    });
+  },
+
+  createMessageForConversation(conversationId, userId, message) {
+    return mutate((state) => {
+      const conversation = state.conversations.find(
+        (item) => item.id === conversationId && item.userId === userId,
+      );
+      if (!conversation) return null;
+
+      state.messages.push(message);
+      conversation.updatedAt = new Date().toISOString();
+      return { ...message };
     });
   },
 };

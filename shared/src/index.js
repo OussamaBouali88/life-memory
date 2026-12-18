@@ -4,4 +4,5 @@
  *   import { registerSchema } from '@life-memory/shared';
  */
 export * from './schemas/auth.js';
+export * from './schemas/conversation.js';
 export * from './schemas/memory.js';
