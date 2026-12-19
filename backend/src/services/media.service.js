@@ -11,6 +11,9 @@ export async function listMedia() {
 }
 
 export async function uploadMedia() {
+  // LM-245 must parse the multipart file with size limits and run its bytes
+  // through validateMediaUpload() from lib/file-validation.js (LM-282) before
+  // storing anything, then persist the returned sanitized metadata.
   throw notImplemented('Media upload (LM-245)');
 }
 

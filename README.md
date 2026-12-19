@@ -47,7 +47,7 @@ client and map to snake_case tables/columns:
 
 | Table | Purpose |
 | --- | --- |
-| `users` | Account + bcrypt password hash; `email` is `citext` (case-insensitive unique) |
+| `users` | Account + bcrypt password hash; `email` is `citext` (case-insensitive unique); opt-in AI training consent (`ai_training_consent`, `ai_training_consent_at`, LM-280) |
 | `categories` | Per-user, unique name, optional colour, `is_default` for seeded rows (LM-247) |
 | `tags` | Per-user, unique name (LM-249) |
 | `memories` | Title, description, `memory_date`, location, optional category, `is_favorite` |
@@ -143,6 +143,8 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | PATCH | `/api/auth/me` | ✅ | Update name / email (LM-228) |
 | PUT | `/api/auth/me/password` | ✅ | Change password, invalidating other sessions |
 | DELETE | `/api/auth/me` | ✅ | Delete the account and its data (LM-229) |
+| GET | `/api/privacy/ai` | ✅ | Read AI training consent (LM-280) |
+| PUT | `/api/privacy/ai` | ✅ | Grant or withdraw explicit AI training consent (LM-280) |
 | GET | `/api/memories` | ✅ | List the current user's memories |
 | POST | `/api/memories` | ✅ | Create a memory (LM-240) |
 | GET | `/api/memories/:id` | ✅ | Read one memory (owner only) (LM-241) |
@@ -176,6 +178,25 @@ lists. Both lookups return `404` for another user's resource.
 Until Epic 02 adds PostgreSQL + pgvector, data is persisted in `backend/data/db.json`
 (gitignored). Point `STORE_FILE` at another path if needed; services already talk to an async
 repository so swapping the store does not change the API.
+
+## AI privacy (LM-280)
+
+Private memories are never sent to an AI provider without the owner's identity, and are never
+used for model training without explicit, recorded consent. AI code must build prompts through
+`backend/src/services/ai-privacy.service.js` (`buildAiContext` / `selectMemoriesForAi`) instead
+of reading memory rows directly: only the authenticated owner's rows are kept, fields are
+minimized, and the training purpose returns `403 AI_TRAINING_CONSENT_REQUIRED` until the owner
+opts in via `PUT /api/privacy/ai`. See [docs/ai-privacy.md](./docs/ai-privacy.md).
+
+## Security tests (LM-282)
+
+```bash
+npm test -w @life-memory/backend
+```
+
+The suite uses temporary stores and covers unauthorized access, JWT expiry and refresh rotation,
+API authorization, cross-account data isolation, media file validation and AI privacy gates. See
+[docs/security-tests.md](./docs/security-tests.md) for the coverage map and test conventions.
 
 ### Transactional email (LM-227)
 
