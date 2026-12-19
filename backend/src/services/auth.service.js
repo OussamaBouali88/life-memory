@@ -112,6 +112,9 @@ export async function register({ email, password, displayName }) {
     passwordHash: await bcrypt.hash(password, SALT_ROUNDS),
     displayName: displayName || email.split('@')[0],
     emailVerified: false,
+    // AI training is opt-in; new accounts start with consent explicitly off (LM-280).
+    aiTrainingConsent: false,
+    aiTrainingConsentAt: null,
     tokenVersion: 0,
     createdAt: timestamp,
     updatedAt: timestamp,

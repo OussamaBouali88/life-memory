@@ -42,6 +42,10 @@ model User {
   email        String   @unique @db.Citext
   passwordHash String   @map("password_hash")
   displayName  String   @map("display_name") @db.VarChar(80)
+  // AI training is opt-in only (LM-280). Consent counts only when the flag is
+  // true *and* aiTrainingConsentAt records when it was granted.
+  aiTrainingConsent   Boolean   @default(false) @map("ai_training_consent")
+  aiTrainingConsentAt DateTime? @map("ai_training_consent_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
