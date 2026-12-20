@@ -621,6 +621,9 @@ export function publicUser(user) {
     email: user.email,
     displayName: user.displayName,
     emailVerified: Boolean(user.emailVerified),
+    // Consent state is read by the privacy controller from the sanitized req.user.
+    aiTrainingConsent: Boolean(user.aiTrainingConsent),
+    aiTrainingConsentAt: user.aiTrainingConsentAt ?? null,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   };

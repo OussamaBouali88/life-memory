@@ -263,14 +263,20 @@ export async function resetPassword({ token, password }) {
 }
 
 export async function changePassword(user, { currentPassword, newPassword }) {
-  const valid = await bcrypt.compare(currentPassword, user.passwordHash);
+  // req.user is a sanitized identity; reload the stored row for the hash/version.
+  const account = await db.findUserById(user.id);
+  if (!account) {
+    throw new HttpError(401, 'Session is no longer valid');
+  }
+
+  const valid = await bcrypt.compare(currentPassword, account.passwordHash);
   if (!valid) {
     throw new HttpError(400, 'Current password is incorrect');
   }
 
-  const updated = await db.updateUser(user.id, {
+  const updated = await db.updateUser(account.id, {
     passwordHash: await bcrypt.hash(newPassword, SALT_ROUNDS),
-    tokenVersion: (user.tokenVersion ?? 0) + 1,
+    tokenVersion: (account.tokenVersion ?? 0) + 1,
     updatedAt: now(),
   });
 
@@ -282,11 +288,16 @@ export async function changePassword(user, { currentPassword, newPassword }) {
 }
 
 export async function deleteAccount(user, { password }) {
-  const valid = await bcrypt.compare(password, user.passwordHash);
+  const account = await db.findUserById(user.id);
+  if (!account) {
+    throw new HttpError(401, 'Session is no longer valid');
+  }
+
+  const valid = await bcrypt.compare(password, account.passwordHash);
   if (!valid) {
     throw new HttpError(400, 'Password is incorrect');
   }
 
-  await db.deleteUser(user.id);
+  await db.deleteUser(account.id);
   return { deleted: true };
 }
