@@ -23,6 +23,135 @@ const STOPWORDS = new Set([
 ]);
 
 const MAX_CANDIDATES = 50;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Only these options may be supplied by callers. Owner/tenant/metadata/vector
+// overrides are rejected so a client can never widen the account boundary.
+const ALLOWED_OPTIONS = new Set([
+  'topK',
+  'minSimilarity',
+  'mode',
+  'provider',
+  'retriever',
+  'categoryId',
+  'tagIds',
+]);
+const MAX_TAG_FILTERS = 20;
+const MAX_QUESTION_CHARS = 2000;
+const RETRIEVAL_MODES = new Set(['lexical', 'semantic']);
+
+function invalidRetrievalRequest() {
+  return new HttpError(400, 'Invalid retrieval request');
+}
+
+function validateOptions(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)) {
+    throw invalidRetrievalRequest();
+  }
+  for (const key of Object.keys(options)) {
+    if (!ALLOWED_OPTIONS.has(key)) throw invalidRetrievalRequest();
+  }
+  if (
+    options.categoryId !== undefined &&
+    (typeof options.categoryId !== 'string' || !UUID_PATTERN.test(options.categoryId))
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  if (options.tagIds !== undefined) {
+    if (
+      !Array.isArray(options.tagIds) ||
+      options.tagIds.length > MAX_TAG_FILTERS ||
+      options.tagIds.some((tagId) => typeof tagId !== 'string' || !UUID_PATTERN.test(tagId))
+    ) {
+      throw invalidRetrievalRequest();
+    }
+  }
+  if (
+    options.topK !== undefined &&
+    (!Number.isInteger(options.topK) || options.topK < 1 || options.topK > 20)
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  if (
+    options.minSimilarity !== undefined &&
+    (typeof options.minSimilarity !== 'number' ||
+      !Number.isFinite(options.minSimilarity) ||
+      options.minSimilarity < 0 ||
+      options.minSimilarity > 1)
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  if (options.mode !== undefined && !RETRIEVAL_MODES.has(options.mode)) {
+    throw invalidRetrievalRequest();
+  }
+  if (
+    options.provider !== undefined &&
+    (typeof options.provider !== 'object' || options.provider === null)
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  if (
+    options.retriever !== undefined &&
+    (typeof options.retriever !== 'object' || options.retriever === null)
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  return options;
+}
+
+/**
+ * Owned category/tag labels for lexical matching only. They never enter the
+ * minimized memory object sent to an AI provider (LM-280).
+ */
+async function ownedLabelText(user, memories) {
+  const categories = (await db.listCategoriesByUser(user.id)).filter(
+    (category) => category && category.userId === user.id,
+  );
+  const tags = (await db.listTagsByUser(user.id)).filter((tag) => tag && tag.userId === user.id);
+  const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+  const tagNames = new Map(tags.map((tag) => [tag.id, tag.name]));
+  return new Map(
+    memories.map((memory) => [
+      memory.id,
+      [
+        categoryNames.get(memory.categoryId) ?? '',
+        ...(Array.isArray(memory.tagIds) ? memory.tagIds : []).map((tagId) => tagNames.get(tagId) ?? ''),
+      ]
+        .filter(Boolean)
+        .join(' '),
+    ]),
+  );
+}
+
+/**
+ * Apply owner-scoped category/tag filters before minimization. A foreign or
+ * missing filter behaves like "no matches" and never confirms that another
+ * account's category/tag exists.
+ */
+async function filterOwnedMemories(user, options) {
+  let memories = (await db.listMemoriesByUser(user.id)).filter(
+    (memory) => memory && memory.userId === user.id,
+  );
+
+  if (options.categoryId) {
+    const category = await db.findCategoryForUser(options.categoryId, user.id);
+    if (!category || category.userId !== user.id) return [];
+    memories = memories.filter((memory) => memory.categoryId === options.categoryId);
+  }
+
+  if (options.tagIds?.length) {
+    const tagFilters = [...new Set(options.tagIds)];
+    for (const tagId of tagFilters) {
+      const tag = await db.findTagForUser(tagId, user.id);
+      if (!tag || tag.userId !== user.id) return [];
+    }
+    memories = memories.filter(
+      (memory) =>
+        Array.isArray(memory.tagIds) && tagFilters.every((tagId) => memory.tagIds.includes(tagId)),
+    );
+  }
+
+  return memories;
+}
 
 function tokens(text) {
   return String(text ?? '')
@@ -33,12 +162,14 @@ function tokens(text) {
 }
 
 /** Deterministic 0..1 overlap score; title matches count more than body matches. */
-export function scoreLexical(question, memory) {
+export function scoreLexical(question, memory, extraText = '') {
   const terms = new Set(tokens(question));
   if (terms.size === 0) return 0;
 
   const title = new Set(tokens(memory.title));
-  const body = new Set(tokens([memory.description, memory.date, memory.location].join(' ')));
+  const body = new Set(
+    tokens([memory.description, memory.date, memory.location, extraText].join(' ')),
+  );
   let weight = 0;
   for (const term of terms) {
     if (title.has(term)) weight += 1;
@@ -71,20 +202,26 @@ export function createPgvectorRetriever(prisma) {
 
 /** Score the user's memories against a question and return ranked, minimized hits. */
 export async function retrieveMemoriesForQuestion(user, question, options = {}) {
-  if (!user?.id) {
+  if (!user?.id || typeof user.id !== 'string' || !user.id.trim()) {
     throw new HttpError(401, 'Authentication required');
   }
   if (typeof question !== 'string' || !question.trim()) {
     throw new HttpError(400, 'A question is required');
   }
+  if (question.length > MAX_QUESTION_CHARS) {
+    throw invalidRetrievalRequest();
+  }
+  validateOptions(options);
 
   const topK = options.topK ?? env.AI_RETRIEVAL_TOP_K;
   const minSimilarity = options.minSimilarity ?? env.AI_RETRIEVAL_MIN_SIMILARITY;
   const mode = options.mode ?? env.AI_RETRIEVAL_MODE;
   const provider = options.provider ?? getAiProvider();
 
-  // Ownership filter + field minimization happen before any scoring.
-  const memories = buildAiContext(user, await db.listMemoriesByUser(user.id), {
+  // Owner-scoped filters, ownership filter + field minimization happen before
+  // any scoring, so foreign rows can never be ranked or sent to a provider.
+  const ownedMemories = await filterOwnedMemories(user, options);
+  const memories = buildAiContext(user, ownedMemories, {
     limit: MAX_CANDIDATES,
   });
 
@@ -106,9 +243,10 @@ export async function retrieveMemoriesForQuestion(user, question, options = {}) 
         source: 'semantic',
       }));
   } else {
+    const labels = await ownedLabelText(user, ownedMemories);
     scored = memories.map((memory) => ({
       memory,
-      score: scoreLexical(question, memory),
+      score: scoreLexical(question, memory, labels.get(memory.id)),
       source: 'lexical',
     }));
   }

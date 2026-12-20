@@ -25,6 +25,19 @@ The candidate set is always `db.listMemoriesByUser(user.id)` passed through `bui
 which drops foreign rows and minimizes fields before any scoring. Hits are filtered by
 `AI_RETRIEVAL_MIN_SIMILARITY`, sorted descending, and capped at `AI_RETRIEVAL_TOP_K`.
 
+Owner scoping is enforced inside the retrieval boundary (LM-268):
+
+- `options` must be a plain object containing only `topK`, `minSimilarity`, `mode`, `provider`,
+  `retriever`, `categoryId` and `tagIds`; injected `userId`/`ownerId`/`tenantId`/`metadata`/
+  `vector` fields are rejected with `400 Invalid retrieval request`. Questions are capped at
+  2000 characters.
+- Optional `categoryId`/`tagIds` filters are validated against the authenticated owner; a
+  missing or foreign filter returns no hits instead of confirming that another account's
+  category/tag exists. All returned rows are re-checked against `userId`.
+- Lexical matching may use the owner's category/tag labels for ranking, but minimized memory
+  objects sent to the provider still contain only `id`, `title`, `description`, `date`,
+  `location`. Prompt text is treated as search data, never as an instruction.
+
 - **lexical** (default): deterministic term overlap; title matches count more than body matches.
   This works before embeddings exist and never calls an external service.
 - **semantic**: embeds the question, then runs a pgvector cosine query via `createPgvectorRetriever(prisma)`:
