@@ -168,8 +168,12 @@ fully working; the rest return `501 Not Implemented` with the ticket that will f
 | PATCH / DELETE | `/api/tags/:id` | Rename or delete a tag (LM-249) |
 | GET / POST | `/api/memories/:id/media` | List / upload media — 501 until LM-245 |
 | DELETE | `/api/memories/:id/media/:mediaId` | Delete media — 501 until LM-245 |
-| GET / POST | `/api/conversations` | AI conversations — 501 until Epic 07 |
-| GET / POST | `/api/conversations/:id/messages` | AI messages — 501 until Epic 07 |
+| GET / POST | `/api/conversations` | List / create AI conversations (LM-260) |
+| GET / POST | `/api/conversations/:id/messages` | List / send messages in an owned conversation (LM-260) |
+
+Conversation sessions and messages are persisted per user with a composite `(conversation_id,
+user_id)` foreign key; see [docs/conversations.md](./docs/conversations.md). AI retrieval and answer
+generation are still planned for LM-263–265.
 
 Categories and tags are per-user and unique by name (case-insensitive): a duplicate returns `409`.
 Deleting a category clears it from the user's memories; deleting a tag strips it from their tag
@@ -224,7 +228,8 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories`, `/timeline`, `/assistant`, `/explore`, `/statistics` | ✅ | Navigation placeholders for later sprints |
+| `/memories`, `/timeline`, `/explore`, `/statistics` | ✅ | Navigation placeholders for later sprints |
+| `/assistant` | ✅ | Chat interface over the LM-260 conversations API; answers from memories arrive in LM-263–265 |
 | `/settings` | ✅ | Profile, password and account deletion |
 
 The app shell (LM-234) uses a persistent sidebar on large screens and an off-canvas drawer on

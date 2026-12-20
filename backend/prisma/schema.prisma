@@ -181,6 +181,9 @@ model Conversation {
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages Message[]
 
+  // Composite unique lets messages reference (id, userId), so a message can
+  // only ever be attached to a conversation owned by the same account (LM-260).
+  @@unique([id, userId])
   @@index([userId, updatedAt])
   @@map("conversations")
 }
@@ -188,12 +191,16 @@ model Conversation {
 model Message {
   id             String      @id @default(uuid()) @db.Uuid
   conversationId String      @map("conversation_id") @db.Uuid
+  userId         String      @map("user_id") @db.Uuid
   role           MessageRole
   content        String      @db.Text
   createdAt      DateTime    @default(now()) @map("created_at")
 
-  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  // Composite FK enforces account isolation even if a query forgets to filter
+  // by owner: the parent (id, userId) pair must belong to the same account.
+  conversation Conversation @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade, onUpdate: Cascade)
 
   @@index([conversationId, createdAt])
+  @@index([userId, createdAt])
   @@map("messages")
 }

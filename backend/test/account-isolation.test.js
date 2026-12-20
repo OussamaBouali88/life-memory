@@ -115,7 +115,11 @@ test('assertOwned rejects a row owned by someone else', () => {
   assert.equal(assertOwned(row, OWNER), row);
   assert.throws(
     () => assertOwned(row, OTHER),
-    (error) => error instanceof HttpError && error.status === 404 && error.details.code === 'NOT_FOUND',
+    (error) =>
+      error instanceof HttpError &&
+      error.status === 404 &&
+      error.message === 'Not found' &&
+      error.details === undefined,
   );
 });
 

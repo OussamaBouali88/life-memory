@@ -7,15 +7,24 @@ import {
 } from '../controllers/conversations.controller.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
-import { idParamSchema } from '@life-memory/shared';
+import {
+  createConversationSchema,
+  idParamSchema,
+  sendMessageSchema,
+} from '@life-memory/shared';
 
 const router = Router();
 
 router.use(requireAuth);
 
 router.get('/', listConversations);
-router.post('/', createConversation);
+router.post('/', validate(createConversationSchema), createConversation);
 router.get('/:id/messages', validate(idParamSchema, 'params'), listMessages);
-router.post('/:id/messages', validate(idParamSchema, 'params'), sendMessage);
+router.post(
+  '/:id/messages',
+  validate(idParamSchema, 'params'),
+  validate(sendMessageSchema),
+  sendMessage,
+);
 
 export default router;

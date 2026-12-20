@@ -1,14 +1,9 @@
-import {
-  BarChart3,
-  CalendarDays,
-  Compass,
-  NotebookPen,
-  Sparkles,
-} from 'lucide-react';
+import { BarChart3, CalendarDays, Compass, NotebookPen } from 'lucide-react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
+import { AssistantPage } from './pages/AssistantPage.jsx';
 import { ComingSoonPage } from './pages/ComingSoonPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.jsx';
@@ -71,21 +66,7 @@ export default function App() {
                 />
               }
             />
-            <Route
-              path="assistant"
-              element={
-                <ComingSoonPage
-                  title="AI Assistant"
-                  description="Ask questions about your own memories and get grounded answers."
-                  Icon={Sparkles}
-                  items={[
-                    'Natural-language questions about people, places and dates',
-                    'Answers that cite the memories they came from',
-                    'Strictly scoped to your account — never anyone else’s data',
-                  ]}
-                />
-              }
-            />
+            <Route path="assistant" element={<AssistantPage />} />
             <Route
               path="explore"
               element={

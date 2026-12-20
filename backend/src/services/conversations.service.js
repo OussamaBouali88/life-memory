@@ -1,8 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 
 /**
- * Placeholder routes for the AI assistant (Epic 07). Conversations and messages
- * share the same shape as the Prisma models; the RAG logic lands in LM-260+.
+ * Conversations and messages persistence (LM-260).
+ *
+ * Every read is scoped by `user.id`; writes check ownership inside the
+ * serialized store write. Missing and foreign conversations both return 404 so
+ * the API never confirms that another account's session exists.
  *
  * When retrieval is implemented, every memory sent to a provider must pass
  * through services/ai-privacy.service.js (LM-280): buildAiContext() keeps only
@@ -10,20 +15,58 @@ import { HttpError } from '../lib/http-error.js';
  * use selectMemoriesForAi(..., { purpose: AI_PURPOSES.TRAINING }) so explicit
  * consent is enforced. Never query memories directly from an AI handler.
  */
-const notImplemented = (feature) => new HttpError(501, `${feature} is not implemented yet`);
 
-export async function listConversations() {
-  throw notImplemented('Listing conversations (LM-260)');
+export async function listConversations(user) {
+  return db.listConversationsByUser(user.id);
 }
 
-export async function createConversation() {
-  throw notImplemented('Creating conversations (LM-260)');
+export async function createConversation(user, { title } = {}) {
+  const timestamp = new Date().toISOString();
+  return db.createConversation({
+    id: randomUUID(),
+    userId: user.id,
+    title: title?.trim() || 'New conversation',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
 }
 
-export async function listMessages() {
-  throw notImplemented('Reading messages (LM-260)');
+export async function getConversation(user, id) {
+  const conversation = await db.findConversationForUser(id, user.id);
+  if (!conversation) {
+    throw new HttpError(404, 'Conversation not found');
+  }
+  return conversation;
 }
 
-export async function sendMessage() {
-  throw notImplemented('Sending messages (LM-260)');
+export async function listMessages(user, conversationId) {
+  const messages = await db.listMessagesForConversation(conversationId, user.id);
+  if (!messages) {
+    throw new HttpError(404, 'Conversation not found');
+  }
+  return messages;
+}
+
+/** Store a message sent by the signed-in user. AI replies land in LM-263–265. */
+export async function sendMessage(user, conversationId, { content }) {
+  const message = await db.createMessageForConversation(conversationId, user.id, {
+    id: randomUUID(),
+    conversationId,
+    userId: user.id,
+    role: 'user',
+    content: content.trim(),
+    createdAt: new Date().toISOString(),
+  });
+  if (!message) {
+    throw new HttpError(404, 'Conversation not found');
+  }
+  return message;
+}
+
+export async function deleteConversation(user, id) {
+  const deleted = await db.deleteConversationForUser(id, user.id);
+  if (!deleted) {
+    throw new HttpError(404, 'Conversation not found');
+  }
+  return { deleted: true };
 }
