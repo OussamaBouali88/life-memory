@@ -98,13 +98,19 @@ injectable for tests; `getAiProvider()` selects from env:
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Compatible endpoint base |
 | `OPENAI_EMBEDDING_MODEL` | `text-embedding-3-small` | Question embedding model (semantic mode) |
 | `OPENAI_CHAT_MODEL` | `gpt-4o-mini` | Answer generation model |
+| `AI_TIMEOUT_MS` | `30000` | Abort slow provider requests (LM-269) |
+| `AI_MAX_INPUT_CHARS` | `8000` | Maximum accepted question/embedding input length (LM-269) |
 | `AI_RETRIEVAL_MODE` | `lexical` | `lexical` or `semantic` (semantic requires a key + LM-262 embeddings) |
 | `AI_RETRIEVAL_TOP_K` | `5` | Maximum memories used per answer |
 | `AI_RETRIEVAL_MIN_SIMILARITY` | `0.15` | Minimum 0..1 score to count as a match |
 
-Provider failures surface as `502` with `details.code = "AI_PROVIDER_ERROR"`; the user's message is
-already persisted so it is not lost. The local provider produces extractive answers built only from
-supplied context, which keeps development and CI free and deterministic.
+Provider inputs are validated before any network call: invalid or oversized inputs fail with
+`400 Invalid AI request`. Credentials stay server-side, raw provider payloads are reduced to safe
+fields, and errors never include provider bodies, URLs or keys. Upstream HTTP failures surface as
+`502` (`AI_PROVIDER_ERROR`), rate limits as `429` (`AI_PROVIDER_RATE_LIMITED`), and timeouts as
+`504` (`AI_PROVIDER_TIMEOUT`); the user's message is already persisted so it is not lost. The local
+provider produces extractive answers built only from supplied context, which keeps development and
+CI free and deterministic.
 
 These names/models/defaults are a proposal because no team agreement was recorded on the tickets;
 they are centralized in `config/env.js` and `.env.example` so they can be changed in one place.

@@ -211,13 +211,22 @@ test('OpenAI provider sends bearer auth, configured model and grounding messages
   assert.match(chatBody.messages[1].content, /Memory/);
 });
 
-test('OpenAI provider surfaces upstream failures as 502', async () => {
+test('OpenAI provider surfaces upstream failures as safe errors', async () => {
   const provider = createOpenAiProvider({
     apiKey: 'test-key',
     fetchImpl: async () => ({ ok: false, status: 429 }),
   });
   await assert.rejects(
     () => provider.embed('question'),
+    (error) => error instanceof HttpError && error.status === 429,
+  );
+
+  const failing = createOpenAiProvider({
+    apiKey: 'test-key',
+    fetchImpl: async () => ({ ok: false, status: 500 }),
+  });
+  await assert.rejects(
+    () => failing.embed('question'),
     (error) => error instanceof HttpError && error.status === 502,
   );
 });

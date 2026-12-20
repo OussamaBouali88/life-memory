@@ -18,10 +18,14 @@ const envSchema = z
     // services use deterministic, fully offline fallbacks so local dev and
     // tests never call a paid provider. "semantic" needs real stored embeddings
     // from LM-262 and therefore an embedding provider.
-    OPENAI_API_KEY: z.string().optional(),
+    OPENAI_API_KEY: z.string().trim().optional(),
     OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
-    OPENAI_EMBEDDING_MODEL: z.string().min(1).default('text-embedding-3-small'),
-    OPENAI_CHAT_MODEL: z.string().min(1).default('gpt-4o-mini'),
+    OPENAI_EMBEDDING_MODEL: z.string().trim().min(1).max(100).default('text-embedding-3-small'),
+    OPENAI_CHAT_MODEL: z.string().trim().min(1).max(100).default('gpt-4o-mini'),
+    // Server-side provider hardening (LM-269). Requests abort after the timeout
+    // and oversized inputs are rejected before contacting the provider.
+    AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+    AI_MAX_INPUT_CHARS: z.coerce.number().int().min(100).max(100000).default(8000),
     AI_RETRIEVAL_MODE: z.enum(['lexical', 'semantic']).default('lexical'),
     AI_RETRIEVAL_TOP_K: z.coerce.number().int().min(1).max(20).default(5),
     AI_RETRIEVAL_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.15),
