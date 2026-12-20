@@ -242,11 +242,15 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/dashboard` | ✅ | Dashboard |
 | `/memories`, `/timeline`, `/explore`, `/statistics` | ✅ | Navigation placeholders for later sprints |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |
-| `/settings` | ✅ | Profile, password and account deletion |
+| `/settings` | ✅ | Profile, appearance preferences, password and account deletion |
 
 The app shell (LM-234) uses a persistent sidebar on large screens and an off-canvas drawer on
 phones/tablets. Light/dark theming (LM-237) is class-based: `ThemeProvider` stores the choice in
 `localStorage` and toggles `.dark` on `<html>`. Layouts are responsive from 360 px up (LM-238).
+The settings screen (LM-236) connects profile updates, email verification resend, appearance
+preference, password changes and account deletion through the shared API client, validates forms
+before submitting, and reports loading/success/error states. `npm test -w @life-memory/frontend`
+runs the settings validation and feedback tests.
 
 ## Git workflow
 
