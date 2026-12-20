@@ -39,6 +39,14 @@ store methods and the composite foreign keys in the Prisma migration.
    (see the Prisma migration). `Conversation` is currently a 501 stub and has no composite unique
    yet; it needs one when its endpoints are implemented.
 
+6. **Data-layer ownership enforcement (LM-221).** The store itself requires every owned row to
+   reference an existing account and rejects any update that tries to change `userId`.
+   `createMemory` / `updateMemory` also validate that a memory's `categoryId` and every `tagIds`
+   entry belong to the same owner inside the serialized write, so a caller that bypasses the
+   service cannot attach another account's category or tag. This applies to `createMemory`,
+   `updateMemory`, `createCategory`, `createTag`, `updateCategoryForUser` and `updateTagForUser`;
+   violations throw `HttpError(400)`. The service checks remain for friendlier validation order.
+
 Writes are already serialized inside the store: `updateMemory(id, userId, patch)`,
 `deleteMemory(id, userId)` and `setMemoryFavorite(id, userId, ...)` check ownership within the
 same write, so a row cannot change owner between the check and the write.
@@ -60,4 +68,11 @@ same write, so a row cannot change owner between the check and the write.
 of a foreign row returned by an unscoped loader, the authentication precondition, `assertOwned`,
 and the scoped store read against the real store with a temporary `STORE_FILE`. The HTTP test
 starts the Express app and asserts that Alice can read her memory (200) while Bob gets 404 for the
-same id — so removing the guard from the route fails CI.
+same id — so removing the guard from the route fails CI. It also checks that PATCH/DELETE memory
+and favorite mutations by another account return 404 without changing Alice's row, and that
+memories cannot be created or updated with another account's category/tag ids.
+
+`backend/test/ownership-data-layer.test.js` covers LM-221 directly: missing/unknown owners on
+create, foreign category/tag links on create and update, ownership reassignment on memory,
+category and tag updates, scoped memory/category/tag reads and mutations, list/count scoping, and
+per-account data purge on user deletion.
