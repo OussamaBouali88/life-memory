@@ -6,7 +6,7 @@ import routes from './routes/index.js';
 const app = express();
 
 app.disable('x-powered-by');
-app.use(cors({ origin: env.CORS_ORIGIN }));
+app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 
 // All API routes live under /api so the frontend can use one Axios baseURL.

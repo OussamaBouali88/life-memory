@@ -13,16 +13,22 @@ single-use values** stored in the JSON store as SHA-256 hashes — not long-live
   "user": { "id": "...", "email": "..." },
   "tokens": {
     "accessToken": "<JWT, 15m>",
-    "refreshToken": "<opaque, 7d by default>",
     "tokenType": "Bearer",
     "expiresIn": 900
   }
 }
 ```
 
-`POST /api/auth/refresh` returns the same shape plus `tokens.refreshTokenExpiresAt`, and
-**revokes the token that was presented**. The frontend's existing interceptor (`lib/api.js`)
-already refreshes on 401, so a silent refresh transparently replaces both values.
+The opaque refresh token (7d by default) is **never returned in the JSON body** (LM-224). It is
+delivered only in an `HttpOnly`, `SameSite=Lax` cookie named `lm_refresh_token` (`Secure` in
+production, path `/api/auth`, max-age matching `JWT_REFRESH_TTL_DAYS`), so browser JavaScript
+cannot read it.
+
+`POST /api/auth/refresh` reads the cookie (or a legacy `{ "refreshToken": "..." }` body), returns
+the same access-token shape plus `tokens.refreshTokenExpiresAt`, sets the rotated cookie, and
+**revokes the token that was presented**. The frontend Axios client (`lib/api.js`) sends cookies
+with `withCredentials: true` and refreshes on 401, so a silent refresh transparently replaces
+both values.
 
 ## Rotation and theft response
 
@@ -53,10 +59,10 @@ once with the successor the other tab stored.
 
 ## Logout and session invalidation
 
-`POST /api/auth/logout` with `{ "refreshToken": "..." }` revokes the whole family and returns
-`204`. A missing token is a no-op. It is safe to call even if the token was already revoked or
-the account was deleted. The frontend's Log out button posts here before clearing the local
-session (fire-and-forget, so navigation is never blocked).
+`POST /api/auth/logout` reads the refresh cookie (or a legacy body token), revokes the whole
+family, clears the cookie and returns `204`. A missing token is a no-op. It is safe to call even
+if the token was already revoked or the account was deleted. The frontend's Log out button clears
+the local session and posts here fire-and-forget, so navigation is never blocked.
 
 Password change and password reset revoke **all** refresh families of the user, in addition to
 bumping `tokenVersion` (which invalidates old access JWTs). Deleting an account removes its

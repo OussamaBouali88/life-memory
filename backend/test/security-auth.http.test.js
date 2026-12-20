@@ -42,9 +42,22 @@ async function seedUser(label, { password = PASSWORD, emailVerified = true } = {
   });
 }
 
-async function request(path, { method = 'GET', token, body, headers = {} } = {}) {
+const COOKIE_NAME = 'lm_refresh_token';
+
+function refreshCookie(response) {
+  const cookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie')].filter(Boolean);
+  const header = cookies.find((item) => item.startsWith(`${COOKIE_NAME}=`));
+  if (!header) return null;
+  return header.slice(COOKIE_NAME.length + 1).split(';')[0];
+}
+
+async function request(path, { method = 'GET', token, body, cookie, headers = {} } = {}) {
   const finalHeaders = { ...headers };
   if (token) finalHeaders.Authorization = `Bearer ${token}`;
+  if (cookie) finalHeaders.Cookie = `${COOKIE_NAME}=${cookie}`;
   if (body !== undefined && !('Content-Type' in finalHeaders)) {
     finalHeaders['Content-Type'] = 'application/json';
   }
@@ -55,7 +68,11 @@ async function request(path, { method = 'GET', token, body, headers = {} } = {})
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : undefined };
+  return {
+    status: response.status,
+    body: text ? JSON.parse(text) : undefined,
+    cookie: refreshCookie(response),
+  };
 }
 
 async function login(user, password = PASSWORD) {
@@ -64,7 +81,7 @@ async function login(user, password = PASSWORD) {
     body: { email: user.email, password },
   });
   assert.equal(response.status, 200);
-  return response.body;
+  return { ...response.body, cookie: response.cookie };
 }
 
 test('unauthenticated requests are rejected before handlers on every protected route', async () => {
@@ -180,18 +197,21 @@ test('login issues a 15-minute access token and refresh rotates single-use token
   assert.equal(session.user.passwordHash, undefined);
   assert.equal(session.tokens.tokenType, 'Bearer');
   assert.equal(session.tokens.expiresIn, 900);
-  assert.ok(session.tokens.refreshToken);
+  assert.equal('refreshToken' in session.tokens, false);
+  assert.ok(session.cookie);
 
   const firstAccess = await request('/auth/me', { token: session.tokens.accessToken });
   assert.equal(firstAccess.status, 200);
 
   const rotated = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: session.tokens.refreshToken },
+    body: {},
+    cookie: session.cookie,
   });
   assert.equal(rotated.status, 200);
-  assert.ok(rotated.body.tokens.refreshToken);
-  assert.notEqual(rotated.body.tokens.refreshToken, session.tokens.refreshToken);
+  assert.equal('refreshToken' in rotated.body.tokens, false);
+  assert.ok(rotated.cookie);
+  assert.notEqual(rotated.cookie, session.cookie);
   assert.ok(rotated.body.tokens.refreshTokenExpiresAt);
 
   const secondAccess = await request('/auth/me', { token: rotated.body.tokens.accessToken });
@@ -201,17 +221,19 @@ test('login issues a 15-minute access token and refresh rotates single-use token
   // revoking the winning successor, so the client can keep its session.
   const replayed = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: session.tokens.refreshToken },
+    body: {},
+    cookie: session.cookie,
   });
   assert.equal(replayed.status, 401);
   assert.equal(replayed.body.details.code, 'REFRESH_ALREADY_ROTATED');
 
   const next = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: rotated.body.tokens.refreshToken },
+    body: {},
+    cookie: rotated.cookie,
   });
   assert.equal(next.status, 200);
-  assert.notEqual(next.body.tokens.refreshToken, rotated.body.tokens.refreshToken);
+  assert.notEqual(next.cookie, rotated.cookie);
 
   const unknown = await request('/auth/refresh', {
     method: 'POST',
@@ -231,25 +253,26 @@ test('logout, expired refresh rows and replay after the grace window revoke sess
   const forLogout = await login(user);
   const logout = await request('/auth/logout', {
     method: 'POST',
-    body: { refreshToken: forLogout.tokens.refreshToken },
+    body: {},
+    cookie: forLogout.cookie,
   });
   assert.equal(logout.status, 204);
   const afterLogout = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: forLogout.tokens.refreshToken },
+    body: {},
+    cookie: forLogout.cookie,
   });
   assert.equal(afterLogout.status, 401);
   assert.equal(afterLogout.body.details.code, 'TOKEN_REUSE_DETECTED');
 
   const forExpiry = await login(user);
-  const expiringRow = await db.findRefreshTokenByHash(
-    hashRefreshToken(forExpiry.tokens.refreshToken),
-  );
+  const expiringRow = await db.findRefreshTokenByHash(hashRefreshToken(forExpiry.cookie));
   assert.ok(expiringRow);
   expiringRow.expiresAt = new Date(Date.now() - 60_000).toISOString();
   const expired = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: forExpiry.tokens.refreshToken },
+    body: {},
+    cookie: forExpiry.cookie,
   });
   assert.equal(expired.status, 401);
   assert.equal(expired.body.details.code, 'REFRESH_TOKEN_EXPIRED');
@@ -257,26 +280,27 @@ test('logout, expired refresh rows and replay after the grace window revoke sess
   const forReuse = await login(user);
   const successor = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: forReuse.tokens.refreshToken },
+    body: {},
+    cookie: forReuse.cookie,
   });
   assert.equal(successor.status, 200);
 
   // Move the rotation outside the 10-second grace window to simulate theft.
-  const rotatedRow = await db.findRefreshTokenByHash(
-    hashRefreshToken(forReuse.tokens.refreshToken),
-  );
+  const rotatedRow = await db.findRefreshTokenByHash(hashRefreshToken(forReuse.cookie));
   rotatedRow.revokedAt = new Date(Date.now() - 11_000).toISOString();
 
   const reuse = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: forReuse.tokens.refreshToken },
+    body: {},
+    cookie: forReuse.cookie,
   });
   assert.equal(reuse.status, 401);
   assert.equal(reuse.body.details.code, 'TOKEN_REUSE_DETECTED');
 
   const revokedSuccessor = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: successor.body.tokens.refreshToken },
+    body: {},
+    cookie: successor.cookie,
   });
   assert.equal(revokedSuccessor.status, 401);
   assert.equal(revokedSuccessor.body.details.code, 'TOKEN_REUSE_DETECTED');
@@ -305,7 +329,8 @@ test('password change invalidates old access and refresh tokens', async () => {
   });
   assert.equal(changed.status, 200);
   assert.ok(changed.body.tokens.accessToken);
-  assert.ok(changed.body.tokens.refreshToken);
+  assert.equal('refreshToken' in changed.body.tokens, false);
+  assert.ok(changed.cookie);
 
   const oldAccess = await request('/auth/me', { token: oldToken });
   assert.equal(oldAccess.status, 401);
@@ -313,7 +338,8 @@ test('password change invalidates old access and refresh tokens', async () => {
 
   const oldRefresh = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: session.tokens.refreshToken },
+    body: {},
+    cookie: session.cookie,
   });
   assert.equal(oldRefresh.status, 401);
   assert.equal(oldRefresh.body.details.code, 'TOKEN_REUSE_DETECTED');
@@ -323,7 +349,8 @@ test('password change invalidates old access and refresh tokens', async () => {
 
   const newRefresh = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: changed.body.tokens.refreshToken },
+    body: {},
+    cookie: changed.cookie,
   });
   assert.equal(newRefresh.status, 200);
 

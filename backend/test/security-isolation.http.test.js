@@ -41,9 +41,22 @@ async function seedUser(label, { password = PASSWORD } = {}) {
   });
 }
 
-async function request(path, { method = 'GET', token, body } = {}) {
+const COOKIE_NAME = 'lm_refresh_token';
+
+function refreshCookie(response) {
+  const cookies =
+    typeof response.headers.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : [response.headers.get('set-cookie')].filter(Boolean);
+  const header = cookies.find((item) => item.startsWith(`${COOKIE_NAME}=`));
+  if (!header) return null;
+  return header.slice(COOKIE_NAME.length + 1).split(';')[0];
+}
+
+async function request(path, { method = 'GET', token, body, cookie } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
+  if (cookie) headers.Cookie = `${COOKIE_NAME}=${cookie}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(`${base}${path}`, {
     method,
@@ -51,7 +64,11 @@ async function request(path, { method = 'GET', token, body } = {}) {
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await response.text();
-  return { status: response.status, body: text ? JSON.parse(text) : undefined };
+  return {
+    status: response.status,
+    body: text ? JSON.parse(text) : undefined,
+    cookie: refreshCookie(response),
+  };
 }
 
 async function login(user, password = PASSWORD) {
@@ -60,7 +77,7 @@ async function login(user, password = PASSWORD) {
     body: { email: user.email, password },
   });
   assert.equal(response.status, 200);
-  return response.body;
+  return { ...response.body, cookie: response.cookie };
 }
 
 async function createMemory(token, body = { title: 'A memory' }) {
@@ -387,15 +404,14 @@ test('account deletion requires the password, purges only that account and revok
   assert.equal(deleted.status, 200);
   assert.deepEqual(deleted.body, { deleted: true });
 
-  const aliceRefreshRow = await db.findRefreshTokenByHash(
-    hashRefreshToken(aliceSession.tokens.refreshToken),
-  );
+  const aliceRefreshRow = await db.findRefreshTokenByHash(hashRefreshToken(aliceSession.cookie));
   assert.equal(aliceRefreshRow, null);
 
   assert.equal((await request('/auth/me', { token: aliceToken })).status, 401);
   const aliceRefresh = await request('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: aliceSession.tokens.refreshToken },
+    body: {},
+    cookie: aliceSession.cookie,
   });
   assert.equal(aliceRefresh.status, 401);
   const aliceLogin = await request('/auth/login', {

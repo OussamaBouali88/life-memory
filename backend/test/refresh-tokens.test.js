@@ -13,7 +13,7 @@ const dir = await mkdtemp(join(tmpdir(), 'lm-refresh-'));
 process.env.STORE_FILE = join(dir, 'db.json');
 const { db } = await import('../src/db/store.js');
 
-async function makeUser(email = 'taha@example.com') {
+async function makeUser(email = `taha-${randomUUID()}@example.com`) {
   return db.createUser({
     id: randomUUID(),
     email,

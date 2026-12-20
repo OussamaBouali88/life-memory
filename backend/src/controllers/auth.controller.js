@@ -1,22 +1,51 @@
 import * as authService from '../services/auth.service.js';
+import {
+  clearRefreshCookie,
+  readRefreshCookie,
+  setRefreshCookie,
+} from '../lib/refresh-cookie.js';
+
+/** Strip the refresh token before a session ever reaches a JSON body. */
+function publicSession(session) {
+  const { accessToken, tokenType, expiresIn, refreshTokenExpiresAt } = session.tokens;
+  return {
+    ...session,
+    tokens: {
+      accessToken,
+      tokenType,
+      expiresIn,
+      ...(refreshTokenExpiresAt ? { refreshTokenExpiresAt } : {}),
+    },
+  };
+}
+
+function sendSession(res, session, status = 200) {
+  setRefreshCookie(res, session.tokens.refreshToken);
+  res.status(status).json(publicSession(session));
+}
+
+function presentedRefreshToken(req) {
+  return readRefreshCookie(req) ?? req.body?.refreshToken;
+}
 
 export async function register(req, res) {
   const session = await authService.register(req.body);
-  res.status(201).json(session);
+  sendSession(res, session, 201);
 }
 
 export async function login(req, res) {
   const session = await authService.login(req.body);
-  res.json(session);
+  sendSession(res, session);
 }
 
 export async function refresh(req, res) {
-  const session = await authService.refresh(req.body.refreshToken);
-  res.json(session);
+  const session = await authService.refresh(presentedRefreshToken(req));
+  sendSession(res, session);
 }
 
 export async function logout(req, res) {
-  await authService.logout(req.body?.refreshToken);
+  await authService.logout(presentedRefreshToken(req));
+  clearRefreshCookie(res);
   res.status(204).end();
 }
 
@@ -31,11 +60,12 @@ export async function updateProfile(req, res) {
 
 export async function changePassword(req, res) {
   const session = await authService.changePassword(req.user, req.body);
-  res.json(session);
+  sendSession(res, session);
 }
 
 export async function deleteAccount(req, res) {
   const result = await authService.deleteAccount(req.user, req.body);
+  clearRefreshCookie(res);
   res.json(result);
 }
 
@@ -46,7 +76,7 @@ export async function forgotPassword(req, res) {
 
 export async function resetPassword(req, res) {
   const session = await authService.resetPassword(req.body);
-  res.json(session);
+  sendSession(res, session);
 }
 
 export async function verifyEmail(req, res) {

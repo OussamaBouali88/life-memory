@@ -124,6 +124,9 @@ import { registerSchema, createMemorySchema } from '@life-memory/shared';
 
 Auth uses short-lived JWT access tokens (15 min) plus **single-use, rotating** refresh tokens
 (default 7 days, `JWT_REFRESH_TTL_DAYS`). Send the access token as `Authorization: Bearer <token>`.
+The refresh token is stored only as a server-side hash and delivered in an `HttpOnly`,
+`SameSite=Lax` cookie (`Secure` in production, path `/api/auth`), so it never appears in a JSON
+response body (LM-224).
 
 Refresh tokens rotate on every `/api/auth/refresh`: the presented token is revoked and a
 successor is issued in the same login family. Replaying a rotated token revokes the whole family.
@@ -131,10 +134,10 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 
 | Method | Endpoint | Auth | Purpose |
 | --- | --- | --- | --- |
-| POST | `/api/auth/register` | — | Create an account (LM-230 / Epic 03) |
-| POST | `/api/auth/login` | — | Sign in |
-| POST | `/api/auth/refresh` | — | Rotate the refresh token into a new pair |
-| POST | `/api/auth/logout` | — | Revoke the refresh-token family |
+| POST | `/api/auth/register` | — | Create an account (LM-223) |
+| POST | `/api/auth/login` | — | Sign in; sets the httpOnly refresh cookie (LM-224) |
+| POST | `/api/auth/refresh` | cookie | Rotate the refresh cookie for a new access token (LM-224) |
+| POST | `/api/auth/logout` | cookie | Revoke the refresh-token family and clear the cookie (LM-224) |
 | POST | `/api/auth/forgot-password` | — | Email a password reset link (LM-227) |
 | POST | `/api/auth/reset-password` | — | Set a new password from that link |
 | POST | `/api/auth/verify-email` | — | Confirm an email address |
