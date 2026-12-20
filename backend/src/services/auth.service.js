@@ -100,7 +100,8 @@ async function sendVerification(user, { force = false } = {}) {
 }
 
 export async function register({ email, password, displayName }) {
-  const existing = await db.findUserByEmail(email);
+  const normalizedEmail = email.trim().toLowerCase();
+  const existing = await db.findUserByEmail(normalizedEmail);
   if (existing) {
     throw new HttpError(409, 'An account with this email already exists');
   }
@@ -108,9 +109,9 @@ export async function register({ email, password, displayName }) {
   const timestamp = now();
   const user = await db.createUser({
     id: randomUUID(),
-    email,
+    email: normalizedEmail,
     passwordHash: await bcrypt.hash(password, SALT_ROUNDS),
-    displayName: displayName || email.split('@')[0],
+    displayName: displayName || normalizedEmail.split('@')[0],
     emailVerified: false,
     // AI training is opt-in; new accounts start with consent explicitly off (LM-280).
     aiTrainingConsent: false,
@@ -119,6 +120,11 @@ export async function register({ email, password, displayName }) {
     createdAt: timestamp,
     updatedAt: timestamp,
   });
+  // A concurrent registration with the same email can win the race after the
+  // pre-check; the store's atomic uniqueness check reports that as null.
+  if (!user) {
+    throw new HttpError(409, 'An account with this email already exists');
+  }
 
   const session = await sessionFor(user);
   const verification = await sendVerification(user);

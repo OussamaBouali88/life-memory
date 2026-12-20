@@ -139,14 +139,14 @@ async function read(select) {
   return select(cache);
 }
 
-function insertUser(state, user) {
-  state.users.push(user);
-  return user;
+function emailMatches(user, email) {
+  return String(user.email).toLowerCase() === email;
 }
 
 export const db = {
   findUserByEmail(email) {
-    return read((state) => state.users.find((user) => user.email === email) ?? null);
+    const needle = String(email ?? '').toLowerCase();
+    return read((state) => state.users.find((user) => emailMatches(user, needle)) ?? null);
   },
 
   findUserById(id) {
@@ -154,7 +154,15 @@ export const db = {
   },
 
   createUser(user) {
-    return mutate((state) => insertUser(state, user));
+    return mutate((state) => {
+      // Uniqueness is checked inside the serialized write (case-insensitive,
+      // matching the Prisma citext column) so concurrent registrations cannot
+      // both create the same email address.
+      const needle = String(user?.email ?? '').toLowerCase();
+      if (!needle || state.users.some((existing) => emailMatches(existing, needle))) return null;
+      state.users.push(user);
+      return user;
+    });
   },
 
   updateUser(id, patch) {
