@@ -22,6 +22,9 @@ const envSchema = z
     OPENAI_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
     OPENAI_EMBEDDING_MODEL: z.string().trim().min(1).max(100).default('text-embedding-3-small'),
     OPENAI_CHAT_MODEL: z.string().trim().min(1).max(100).default('gpt-4o-mini'),
+    // pgvector column dimension (LM-262). Offline hashing embeddings have a
+    // different size and are skipped, never written to vector(1536).
+    AI_EMBEDDING_DIMENSIONS: z.coerce.number().int().min(1).max(4096).default(1536),
     // Server-side provider hardening (LM-269). Requests abort after the timeout
     // and oversized inputs are rejected before contacting the provider.
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
