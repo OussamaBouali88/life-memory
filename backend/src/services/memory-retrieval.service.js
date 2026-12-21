@@ -3,6 +3,7 @@ import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 import { buildAiContext } from './ai-privacy.service.js';
 import { getAiProvider } from './ai-provider.service.js';
+import { parseQuestionIntent, scoreDateMatch } from './query-intent.service.js';
 
 /**
  * Semantic memory retrieval (LM-264).
@@ -34,6 +35,7 @@ const ALLOWED_OPTIONS = new Set([
   'retriever',
   'categoryId',
   'tagIds',
+  'intent',
 ]);
 const MAX_TAG_FILTERS = 20;
 const MAX_QUESTION_CHARS = 2000;
@@ -92,6 +94,12 @@ function validateOptions(options) {
   if (
     options.retriever !== undefined &&
     (typeof options.retriever !== 'object' || options.retriever === null)
+  ) {
+    throw invalidRetrievalRequest();
+  }
+  if (
+    options.intent !== undefined &&
+    (typeof options.intent !== 'object' || options.intent === null || Array.isArray(options.intent))
   ) {
     throw invalidRetrievalRequest();
   }
@@ -213,6 +221,10 @@ export async function retrieveMemoriesForQuestion(user, question, options = {}) 
   }
   validateOptions(options);
 
+  // LM-263: extract owner-scoped dates, categories and keywords once, then use
+  // the dates to boost lexical matches. Inferred labels are ranking signals,
+  // never hard filters, so a memory without a category is not hidden.
+  const intent = options.intent ?? (await parseQuestionIntent(user, question));
   const topK = options.topK ?? env.AI_RETRIEVAL_TOP_K;
   const minSimilarity = options.minSimilarity ?? env.AI_RETRIEVAL_MIN_SIMILARITY;
   const mode = options.mode ?? env.AI_RETRIEVAL_MODE;
@@ -244,11 +256,15 @@ export async function retrieveMemoriesForQuestion(user, question, options = {}) 
       }));
   } else {
     const labels = await ownedLabelText(user, ownedMemories);
-    scored = memories.map((memory) => ({
-      memory,
-      score: scoreLexical(question, memory, labels.get(memory.id)),
-      source: 'lexical',
-    }));
+    scored = memories.map((memory) => {
+      const lexical = scoreLexical(question, memory, labels.get(memory.id));
+      const dateBoost = scoreDateMatch(memory, intent.dates) * 0.5;
+      return {
+        memory,
+        score: Math.min(1, lexical + dateBoost),
+        source: 'lexical',
+      };
+    });
   }
 
   return scored

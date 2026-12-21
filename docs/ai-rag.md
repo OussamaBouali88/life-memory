@@ -7,6 +7,8 @@ LM-264, and both go through the LM-280 privacy gate.
 - **LM-264** — `services/memory-retrieval.service.js`: rank the user's memories against a question.
 - **LM-265** — `services/rag.service.js`: answer strictly from the ranked memories, with sources.
 
+- **LM-263** — `services/query-intent.service.js`: parse dates, categories, tags and keywords from the question.
+
 Neither ticket writes `memory_embeddings`. Generation and backfill of embeddings belong to LM-262.
 
 ## Retrieval contract (LM-264)
@@ -28,7 +30,7 @@ which drops foreign rows and minimizes fields before any scoring. Hits are filte
 Owner scoping is enforced inside the retrieval boundary (LM-268):
 
 - `options` must be a plain object containing only `topK`, `minSimilarity`, `mode`, `provider`,
-  `retriever`, `categoryId` and `tagIds`; injected `userId`/`ownerId`/`tenantId`/`metadata`/
+  `retriever`, `categoryId`, `tagIds` and `intent`; injected `userId`/`ownerId`/`tenantId`/`metadata`/
   `vector` fields are rejected with `400 Invalid retrieval request`. Questions are capped at
   2000 characters.
 - Optional `categoryId`/`tagIds` filters are validated against the authenticated owner; a
@@ -54,6 +56,25 @@ Owner scoping is enforced inside the retrieval boundary (LM-268):
   cannot surface another account's memory. Semantic mode without an injected retriever fails closed
   with `503 AI_RETRIEVAL_UNAVAILABLE`.
 
+## Question processing (LM-263)
+
+`services/query-intent.service.js` parses a question offline into:
+
+```js
+{
+  dates: [{ from: 'YYYY-MM-DD', to: 'YYYY-MM-DD', label }],
+  categories: [{ id, name }], // only the asking user's categories
+  tags: [{ id, name }],       // only the asking user's tags
+  keywords: ['…'],
+  filters: { categoryId, tagIds },
+}
+```
+
+It understands ISO dates, `in July 2024`, bare years, and relative references (`yesterday`, `last
+week/month/year`, `last summer`). Extracted dates boost lexical ranking; inferred labels are
+ranking signals, never hard filters, so a memory without a category is not hidden. The intent is
+returned with `answerQuestion` and stored on the assistant message for the UI.
+
 ## Answer contract (LM-265)
 
 `answerQuestion(user, question)` returns:
@@ -64,6 +85,7 @@ Owner scoping is enforced inside the retrieval boundary (LM-268):
   sources: [{ id, title, score, source }], // highest-scoring memories used
   matched: boolean,
   model: 'local-extractive' | 'openai' | <injected name> | null,
+  intent: { dates, categories, tags, keywords, filters }, // LM-263
 }
 ```
 
@@ -78,7 +100,7 @@ so when the context lacks the answer.
 ```json
 {
   "message": { "id": "…", "role": "user", "content": "Where did I go in 2024?", "…": "…" },
-  "reply":   { "id": "…", "role": "assistant", "content": "…", "sources": [], "matched": true, "…": "…" }
+  "reply":   { "id": "…", "role": "assistant", "content": "…", "sources": [], "matched": true, "intent": {}, "…": "…" }
 }
 ```
 

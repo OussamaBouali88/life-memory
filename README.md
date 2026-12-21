@@ -204,6 +204,24 @@ means an explicit "could not find" reply with no provider call. The provider is 
 `OPENAI_API_KEY` an offline extractive fallback keeps development and tests free. See
 [docs/ai-rag.md](./docs/ai-rag.md).
 
+## Memory embeddings (LM-262)
+
+Creating or updating a memory generates a server-side embedding from its title, description, date,
+location and owned category/tag names. With both `DATABASE_URL` and an embedding provider
+configured, the vector is upserted into `memory_embeddings` through an owner-scoped raw SQL insert
+(`WHERE m.user_id = ...`), and deleting a memory removes its embedding first. Sync is best-effort:
+memory CRUD still succeeds without a database or API key. Vectors whose size does not match
+`AI_EMBEDDING_DIMENSIONS` (default `1536`) are skipped — the offline 64-dimension hash fallback is
+never written to a `vector(1536)` column. All provider traffic goes through
+`ai-provider.service.js` (LM-269), so API keys and raw provider payloads never reach the HTTP API.
+
+## Question processing (LM-263)
+
+Questions are parsed server-side into owner-scoped date ranges, category/tag references and
+keywords (ISO dates, `in July 2024`, `last week`, `last summer`, etc.). Dates boost lexical ranking,
+inferred labels never hide memories, and the structured `intent` is returned with the assistant
+reply. Parsing is deterministic, offline and matches only the asking user's own categories/tags.
+
 ## Security tests (LM-282)
 
 ```bash

@@ -1,5 +1,6 @@
 import { retrieveMemoriesForQuestion } from './memory-retrieval.service.js';
 import { getAiProvider } from './ai-provider.service.js';
+import { parseQuestionIntent } from './query-intent.service.js';
 
 /**
  * Retrieval-augmented answer generation (LM-265).
@@ -15,7 +16,10 @@ export const NO_MATCH_ANSWER =
 
 export async function answerQuestion(user, question, options = {}) {
   const provider = options.provider ?? getAiProvider();
-  const hits = await retrieveMemoriesForQuestion(user, question, options);
+  // LM-263: dates, categories and keywords are extracted once from the
+  // question and shared with the retriever and the HTTP response.
+  const intent = options.intent ?? (await parseQuestionIntent(user, question));
+  const hits = await retrieveMemoriesForQuestion(user, question, { ...options, intent });
 
   const sources = hits.map((hit) => ({
     id: hit.memory.id,
@@ -25,7 +29,7 @@ export async function answerQuestion(user, question, options = {}) {
   }));
 
   if (hits.length === 0) {
-    return { answer: NO_MATCH_ANSWER, sources: [], matched: false, model: null };
+    return { answer: NO_MATCH_ANSWER, sources: [], matched: false, model: null, intent };
   }
 
   const answer = await provider.generateAnswer({
@@ -33,5 +37,5 @@ export async function answerQuestion(user, question, options = {}) {
     context: hits.map((hit) => hit.memory),
   });
 
-  return { answer, sources, matched: true, model: provider.name };
+  return { answer, sources, matched: true, model: provider.name, intent };
 }

@@ -77,6 +77,7 @@ export async function sendMessage(user, conversationId, { content }) {
     sources: answer.sources,
     matched: answer.matched,
     model: answer.model,
+    intent: answer.intent,
     createdAt: new Date().toISOString(),
   });
 
