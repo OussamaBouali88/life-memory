@@ -1,12 +1,66 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+// Isolate this suite's store and force offline defaults before importing
+// modules that read env at load time.
 const dir = await mkdtemp(join(tmpdir(), 'lm-statistics-'));
 process.env.STORE_FILE = join(dir, 'db.json');
+process.env.JWT_SECRET = 'life-memory-statistics-test-secret-2026';
+process.env.MAIL_TRANSPORT = 'console';
+process.env.DEV_MAIL_LINKS = 'false';
+process.env.AI_RETRIEVAL_MODE = 'lexical';
+process.env.AI_RETRIEVAL_MIN_SIMILARITY = '0.15';
+delete process.env.OPENAI_API_KEY;
+// Empty (not deleted) so dotenv does not load a real DATABASE_URL from backend/.env.
+process.env.DATABASE_URL = '';
+
+// Seed an account with a memory whose category id no longer exists: the API
+// rejects stale/foreign category ids on write, so only a legacy row can have one.
+const now = new Date().toISOString();
+const dave = {
+  id: randomUUID(),
+  email: `dave-${randomUUID().slice(0, 8)}@example.com`,
+  passwordHash: 'test',
+  displayName: 'dave',
+  emailVerified: true,
+  tokenVersion: 0,
+  createdAt: now,
+  updatedAt: now,
+};
+const legacyCategory = {
+  id: randomUUID(),
+  userId: dave.id,
+  name: 'Legacy',
+  color: null,
+  isDefault: false,
+  createdAt: now,
+  updatedAt: now,
+};
+const baseMemory = {
+  userId: dave.id,
+  description: '',
+  date: null,
+  location: null,
+  tagIds: [],
+  isFavorite: false,
+  createdAt: now,
+  updatedAt: now,
+};
+await writeFile(
+  process.env.STORE_FILE,
+  JSON.stringify({
+    users: [dave],
+    categories: [legacyCategory],
+    memories: [
+      { ...baseMemory, id: randomUUID(), title: 'Legacy', categoryId: legacyCategory.id },
+      { ...baseMemory, id: randomUUID(), title: 'Stale', categoryId: randomUUID() },
+    ],
+  }),
+);
 
 const { db } = await import('../src/db/store.js');
 const { signAccessToken } = await import('../src/lib/tokens.js');
@@ -120,6 +174,42 @@ test('statistics are computed from real, account-scoped records', async () => {
   // Unauthenticated requests are rejected.
   const anon = await fetch(base + '/statistics');
   assert.equal(anon.status, 401);
+});
+
+test('a stale category id is counted as uncategorized, not as a category', async () => {
+  const stats = await request('/statistics', { token: signAccessToken(dave) });
+  assert.equal(stats.status, 200);
+  assert.equal(stats.data.totalMemories, 2);
+  assert.equal(stats.data.uncategorized, 1);
+  assert.deepEqual(stats.data.topCategories, [
+    { id: legacyCategory.id, name: 'Legacy', color: null, count: 1 },
+  ]);
+});
+
+test('topCategories is capped at 8 categories', async () => {
+  const carol = await makeUser('carol');
+  const token = signAccessToken(carol);
+
+  const names = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel', 'India'];
+  for (const name of names) {
+    const category = await request('/categories', { method: 'POST', token, body: { name } });
+    assert.equal(category.status, 201);
+    const memory = await request('/memories', {
+      method: 'POST',
+      token,
+      body: { title: `In ${name}`, categoryId: category.data.category.id },
+    });
+    assert.equal(memory.status, 201);
+  }
+
+  const stats = await request('/statistics', { token });
+  assert.equal(stats.status, 200);
+  assert.equal(stats.data.totalMemories, 9);
+  assert.equal(stats.data.topCategories.length, 8);
+  assert.deepEqual(
+    stats.data.topCategories.map((category) => category.name),
+    names.slice(0, 8),
+  );
 });
 
 test.after(async () => {
