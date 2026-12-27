@@ -5,13 +5,7 @@ import { Alert } from '../components/ui/Alert.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { api, apiErrorMessage } from '../lib/api.js';
-
-const monthLabel = new Intl.DateTimeFormat('en', { month: 'short', year: 'numeric' });
-
-function formatMonth(month) {
-  const date = new Date(`${month}-01T00:00:00Z`);
-  return Number.isNaN(date.getTime()) ? month : monthLabel.format(date);
-}
+import { formatMonth, statisticsPanel } from '../lib/statistics.js';
 
 /**
  * Statistics page (LM-270). Reads account-scoped aggregates from
@@ -40,6 +34,7 @@ export function StatisticsPage() {
     load();
   }, [load]);
 
+  const panel = statisticsPanel(loading, error, stats);
   const totalMemories = stats?.totalMemories ?? 0;
   const activity = stats?.monthlyActivity ?? [];
   const categories = stats?.topCategories ?? [];
@@ -76,11 +71,11 @@ export function StatisticsPage() {
         </Alert>
       ) : null}
 
-      {loading ? (
+      {panel === 'loading' ? (
         <Card className="p-8 text-center text-sm text-slate-500 dark:text-slate-400">
           Calculating your statistics…
         </Card>
-      ) : !stats || totalMemories === 0 ? (
+      ) : panel === 'error' ? null : panel === 'empty' ? (
         <Card className="p-8 text-center">
           <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
             <BarChart3 className="size-6" aria-hidden="true" />
@@ -178,10 +173,10 @@ export function StatisticsPage() {
                       </div>
                       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-surface-100 dark:bg-white/10">
                         <div
-                          className="h-full rounded-full"
+                          className="h-full rounded-full bg-brand-500 dark:bg-brand-400"
                           style={{
                             width: `${Math.round((category.count / maxCategory) * 100)}%`,
-                            backgroundColor: category.color ?? undefined,
+                            ...(category.color ? { backgroundColor: category.color } : {}),
                           }}
                         />
                       </div>
