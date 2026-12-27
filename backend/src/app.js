@@ -1,12 +1,43 @@
 import cors from 'cors';
 import express from 'express';
 import { env } from './config/env.js';
+import { createCorsOptions } from './lib/cors-origins.js';
+import { createRateLimiter } from './middleware/rateLimit.js';
 import routes from './routes/index.js';
 
 const app = express();
 
 app.disable('x-powered-by');
-app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
+
+// Strict CORS: only configured origins receive CORS headers; other browser
+// origins are rejected before they reach any handler (LM-274).
+app.use(cors(createCorsOptions(env.CORS_ORIGIN)));
+
+// Rate limit all API traffic before parsing bodies or touching handlers.
+const apiRateLimiter = createRateLimiter({
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  max: env.RATE_LIMIT_MAX,
+});
+const authRateLimiter = createRateLimiter({
+  windowMs: env.AUTH_RATE_LIMIT_WINDOW_MS,
+  max: env.AUTH_RATE_LIMIT_MAX,
+  message: 'Too many authentication attempts, please try again later',
+});
+app.use('/api', apiRateLimiter);
+
+// Credential and token-entry endpoints get a much tighter bucket to slow down
+// brute force, credential stuffing and registration abuse (LM-274).
+const sensitiveAuthPaths = [
+  '/api/auth/register',
+  '/api/auth/login',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/verify-email',
+];
+for (const path of sensitiveAuthPaths) {
+  app.use(path, authRateLimiter);
+}
+
 app.use(express.json({ limit: '1mb' }));
 
 // All API routes live under /api so the frontend can use one Axios baseURL.

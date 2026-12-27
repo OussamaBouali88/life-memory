@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
+import { parseAllowedOrigins } from '../lib/cors-origins.js';
 
 // Load backend/.env into process.env before validation.
 dotenv.config();
@@ -8,7 +9,31 @@ const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-    CORS_ORIGIN: z.string().default('http://localhost:5173'),
+    // Exact allowed browser origins, comma-separated (LM-274). No wildcards.
+    CORS_ORIGIN: z
+      .string()
+      .default('http://localhost:5173')
+      .refine(
+        (value) => {
+          try {
+            parseAllowedOrigins(value);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        { message: 'CORS_ORIGIN must be a comma-separated list of valid http(s) origins without "*"' },
+      ),
+    // Per-IP rate limiting (LM-274). Auth endpoints use a stricter bucket.
+    RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(86_400_000).default(15 * 60 * 1000),
+    RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(300),
+    AUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+      .number()
+      .int()
+      .min(1000)
+      .max(86_400_000)
+      .default(15 * 60 * 1000),
+    AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).max(100_000).default(30),
     JWT_SECRET: z.string().min(16).optional(),
     // Rotating refresh token lifetime (LM-225). Access tokens stay at 15m.
     JWT_REFRESH_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(7),
