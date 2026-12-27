@@ -154,6 +154,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | PATCH | `/api/memories/:id` | ✅ | Partially update a memory (LM-241) |
 | DELETE | `/api/memories/:id` | ✅ | Delete a memory (LM-241) |
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
+| GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
 
 ### Scaffolded resources (LM-222)
 
