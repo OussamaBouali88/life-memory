@@ -1,4 +1,4 @@
-import { BarChart3, CalendarDays, NotebookPen } from 'lucide-react';
+import { CalendarDays, NotebookPen } from 'lucide-react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
@@ -13,6 +13,7 @@ import { LoginPage } from './pages/LoginPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.jsx';
+import { StatisticsPage } from './pages/StatisticsPage.jsx';
 import { VerifyEmailPage } from './pages/VerifyEmailPage.jsx';
 
 export default function App() {
@@ -69,21 +70,7 @@ export default function App() {
             />
             <Route path="assistant" element={<AssistantPage />} />
             <Route path="explore" element={<ExplorePage />} />
-            <Route
-              path="statistics"
-              element={
-                <ComingSoonPage
-                  title="Statistics"
-                  description="A gentle, data-driven view of the shape of your story."
-                  Icon={BarChart3}
-                  items={[
-                    'Memories per month, year and category',
-                    'The places and people that appear most',
-                    'Private by default — only you see your numbers',
-                  ]}
-                />
-              }
-            />
+            <Route path="statistics" element={<StatisticsPage />} />
             <Route path="settings" element={<ProfilePage />} />
             <Route path="profile" element={<Navigate to="/settings" replace />} />
           </Route>

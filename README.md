@@ -285,7 +285,8 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories`, `/timeline`, `/statistics` | ✅ | Navigation placeholders for later sprints |
+| `/memories`, `/timeline` | ✅ | Navigation placeholders for later sprints |
+| `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
 | `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |
 | `/settings` | ✅ | Profile, appearance preferences, password and account deletion |
