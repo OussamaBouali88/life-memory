@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 import { deleteStoredEmbedding, embedAndStoreMemory } from './embedding.service.js';
+import { discardMemoryMedia } from './media.service.js';
 
 /**
  * Embeddings are best-effort: memory CRUD must still work without a database
@@ -128,5 +129,7 @@ export async function deleteMemory(user, id) {
     throw new HttpError(404, 'Memory not found');
   }
 
+  // Media rows were cascaded by the store; remove their private files too.
+  await discardMemoryMedia(user.id, id);
   return { deleted: true };
 }

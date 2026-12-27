@@ -16,22 +16,19 @@ function monthKey(value) {
 }
 
 export async function getStatistics(user) {
-  const [memories, categories] = await Promise.all([
+  const [memories, categories, totalMedia] = await Promise.all([
     db.listMemoriesByUser(user.id),
     db.listCategoriesByUser(user.id),
+    db.countMediaByUser(user.id),
   ]);
 
   const categoryById = new Map(categories.map((category) => [category.id, category]));
   const categoryCounts = new Map();
   const monthCounts = new Map();
   let favorites = 0;
-  let media = 0;
 
   for (const memory of memories) {
     if (memory.isFavorite) favorites += 1;
-
-    // LM-245 will introduce persisted media rows; count them when present.
-    if (Array.isArray(memory.media)) media += memory.media.length;
 
     if (memory.categoryId && categoryById.has(memory.categoryId)) {
       categoryCounts.set(
@@ -58,7 +55,7 @@ export async function getStatistics(user) {
 
   return {
     totalMemories: memories.length,
-    totalMedia: media,
+    totalMedia,
     favorites,
     uncategorized: memories.length - categorized,
     topCategories,

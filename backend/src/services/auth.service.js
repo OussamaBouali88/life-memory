@@ -13,6 +13,7 @@ import {
 } from '../lib/one-time-tokens.js';
 import { createRefreshTokenService } from '../lib/refresh-tokens.js';
 import { issueTokens } from '../lib/tokens.js';
+import { discardUserMedia } from './media.service.js';
 
 const SALT_ROUNDS = 10;
 const now = () => new Date().toISOString();
@@ -299,5 +300,7 @@ export async function deleteAccount(user, { password }) {
   }
 
   await db.deleteUser(account.id);
+  // Account deletion cascaded the rows; remove the private media files as well.
+  await discardUserMedia(account.id);
   return { deleted: true };
 }

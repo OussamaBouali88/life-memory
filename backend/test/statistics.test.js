@@ -9,6 +9,7 @@ import { test } from 'node:test';
 // modules that read env at load time.
 const dir = await mkdtemp(join(tmpdir(), 'lm-statistics-'));
 process.env.STORE_FILE = join(dir, 'db.json');
+process.env.MEDIA_STORAGE_DIR = join(dir, 'media');
 process.env.JWT_SECRET = 'life-memory-statistics-test-secret-2026';
 process.env.MAIL_TRANSPORT = 'console';
 process.env.DEV_MAIL_LINKS = 'false';
@@ -146,10 +147,21 @@ test('statistics are computed from real, account-scoped records', async () => {
     body: { title: 'Bob private', categoryId: bobCategory.id, date: '2023-01-01' },
   });
 
+  // One uploaded file on Alice's memory counts for her only (LM-245/271).
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), 'cover.png');
+  const upload = await fetch(`${base}/memories/${aliceMemories[0].id}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${aliceToken}` },
+    body: form,
+  });
+  assert.equal(upload.status, 201);
+
   const stats = await request('/statistics', { token: aliceToken });
   assert.equal(stats.status, 200);
   assert.equal(stats.data.totalMemories, 4);
-  assert.equal(stats.data.totalMedia, 0); // LM-245 not implemented yet
+  assert.equal(stats.data.totalMedia, 1);
   assert.equal(stats.data.favorites, 2);
   assert.equal(stats.data.uncategorized, 1);
   assert.deepEqual(stats.data.topCategories, [
@@ -165,6 +177,7 @@ test('statistics are computed from real, account-scoped records', async () => {
 
   const bobStats = await request('/statistics', { token: bobToken });
   assert.equal(bobStats.data.totalMemories, 1);
+  assert.equal(bobStats.data.totalMedia, 0);
   assert.equal(bobStats.data.favorites, 0);
   assert.equal(bobStats.data.uncategorized, 0);
   assert.deepEqual(bobStats.data.topCategories, [
