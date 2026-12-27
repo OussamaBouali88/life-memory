@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { sanitizeMultilineText, sanitizeSingleLineText } from '@life-memory/shared';
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 import { answerQuestion } from './rag.service.js';
@@ -23,10 +24,11 @@ export async function listConversations(user) {
 
 export async function createConversation(user, { title } = {}) {
   const timestamp = new Date().toISOString();
+  const cleanTitle = typeof title === 'string' ? sanitizeSingleLineText(title).trim() : '';
   return db.createConversation({
     id: randomUUID(),
     userId: user.id,
-    title: title?.trim() || 'New conversation',
+    title: cleanTitle || 'New conversation',
     createdAt: timestamp,
     updatedAt: timestamp,
   });
@@ -54,7 +56,7 @@ export async function listMessages(user, conversationId) {
  * 502 and can reload the thread without losing what they wrote.
  */
 export async function sendMessage(user, conversationId, { content }) {
-  const text = content.trim();
+  const text = sanitizeMultilineText(content).trim();
   const message = await db.createMessageForConversation(conversationId, user.id, {
     id: randomUUID(),
     conversationId,

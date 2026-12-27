@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { sanitizeMultilineText, sanitizeSingleLineText } from '@life-memory/shared';
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 import { deleteStoredEmbedding, embedAndStoreMemory } from './embedding.service.js';
+
+const cleanSingleLine = (value) => sanitizeSingleLineText(value).trim();
+const cleanMultiline = (value) => sanitizeMultilineText(value).trim();
 
 /**
  * Embeddings are best-effort: memory CRUD must still work without a database
@@ -32,10 +36,13 @@ function toMemory(user, input) {
   return {
     id: randomUUID(),
     userId: user.id,
-    title: input.title,
-    description: input.description ?? '',
+    title: cleanSingleLine(input.title),
+    description: cleanMultiline(input.description ?? ''),
     date: input.date ? new Date(input.date).toISOString() : null,
-    location: input.location ?? null,
+    location:
+      typeof input.location === 'string'
+        ? cleanSingleLine(input.location)
+        : (input.location ?? null),
     categoryId: input.categoryId ?? null,
     tagIds: input.tagIds ?? [],
     isFavorite: input.isFavorite ?? false,
@@ -48,10 +55,15 @@ function toMemory(user, input) {
 function toPatch(input) {
   const patch = {};
 
-  if (input.title !== undefined) patch.title = input.title;
-  if (input.description !== undefined) patch.description = input.description;
+  if (input.title !== undefined) patch.title = cleanSingleLine(input.title);
+  if (input.description !== undefined) patch.description = cleanMultiline(input.description);
   if (input.date !== undefined) patch.date = input.date ? new Date(input.date).toISOString() : null;
-  if (input.location !== undefined) patch.location = input.location;
+  if (input.location !== undefined) {
+    patch.location =
+      typeof input.location === 'string'
+        ? cleanSingleLine(input.location)
+        : input.location;
+  }
   if (input.categoryId !== undefined) patch.categoryId = input.categoryId;
   if (input.tagIds !== undefined) patch.tagIds = input.tagIds;
   if (input.isFavorite !== undefined) patch.isFavorite = input.isFavorite;

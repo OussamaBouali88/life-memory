@@ -1,3 +1,4 @@
+import { sanitizeSingleLineText } from '@life-memory/shared';
 import { env } from '../config/env.js';
 import { getPrisma } from '../db/prisma.js';
 import { db } from '../db/store.js';
@@ -94,7 +95,7 @@ export async function searchMemories(user, options = {}) {
     throw new HttpError(401, 'Authentication required');
   }
 
-  const q = typeof options.q === 'string' ? options.q.trim() : '';
+  const q = typeof options.q === 'string' ? sanitizeSingleLineText(options.q).trim() : '';
   const mode = options.mode ?? env.AI_RETRIEVAL_MODE;
   const sort = options.sort ?? 'relevance';
   const page = options.page ?? 1;

@@ -6,6 +6,16 @@ import routes from './routes/index.js';
 const app = express();
 
 app.disable('x-powered-by');
+
+// User-generated content is returned as JSON; prevent MIME sniffing and make
+// sure responses can never be rendered as an active HTML document (LM-275).
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
 app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 

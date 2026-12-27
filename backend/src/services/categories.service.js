@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { sanitizeSingleLineText } from '@life-memory/shared';
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 
 const now = () => new Date().toISOString();
+const cleanName = (value) => sanitizeSingleLineText(value).trim();
 
 export async function listCategories(user, { page = 1, limit = 20 } = {}) {
   const all = await db.listCategoriesByUser(user.id);
@@ -20,7 +22,7 @@ export async function createCategory(user, input) {
   const category = await db.createCategory({
     id: randomUUID(),
     userId: user.id,
-    name: input.name,
+    name: cleanName(input.name),
     color: input.color ?? null,
     createdAt: timestamp,
     updatedAt: timestamp,
@@ -33,10 +35,9 @@ export async function createCategory(user, input) {
 }
 
 export async function updateCategory(user, id, input) {
-  const category = await db.updateCategoryForUser(id, user.id, {
-    ...input,
-    updatedAt: now(),
-  });
+  const patch = { ...input, updatedAt: now() };
+  if (typeof patch.name === 'string') patch.name = cleanName(patch.name);
+  const category = await db.updateCategoryForUser(id, user.id, patch);
   if (category?.conflict) {
     throw new HttpError(409, 'A category with that name already exists');
   }

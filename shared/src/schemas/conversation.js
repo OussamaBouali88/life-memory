@@ -1,15 +1,21 @@
 import { z } from 'zod';
+import { sanitizedTextSchema } from '../sanitize.js';
 
 /** POST /api/conversations */
 export const createConversationSchema = z
   .object({
-    title: z.string().trim().min(1, 'Title is required').max(150).optional(),
+    title: sanitizedTextSchema({ min: 1, max: 150, message: 'Title is required' }).optional(),
   })
   .strict();
 
 /** POST /api/conversations/:id/messages */
 export const sendMessageSchema = z
   .object({
-    content: z.string().trim().min(1, 'Message cannot be empty').max(10_000),
+    content: sanitizedTextSchema({
+      min: 1,
+      max: 10_000,
+      message: 'Message cannot be empty',
+      multiline: true,
+    }),
   })
   .strict();

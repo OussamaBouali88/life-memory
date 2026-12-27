@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sanitizedTextSchema } from '../sanitize.js';
 
 /** Common building blocks, reused across schemas. */
 export const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address');
@@ -9,7 +10,7 @@ export const registerSchema = z
   .object({
     email: emailSchema,
     password: passwordSchema,
-    displayName: z.string().trim().min(2).max(80).optional(),
+    displayName: sanitizedTextSchema({ min: 2, max: 80 }).optional(),
   })
   .strict();
 
@@ -32,7 +33,11 @@ export const refreshSchema = z
 export const updateProfileSchema = z
   .object({
     email: emailSchema.optional(),
-    displayName: z.string().trim().min(2, 'Name must be at least 2 characters').max(80).optional(),
+    displayName: sanitizedTextSchema({
+      min: 2,
+      max: 80,
+      message: 'Name must be at least 2 characters',
+    }).optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {

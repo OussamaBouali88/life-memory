@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { sanitizedTextSchema } from '../sanitize.js';
 
-const title = z.string().trim().min(1, 'Title is required').max(150);
-const description = z.string().trim().max(5000).optional();
+const title = sanitizedTextSchema({ min: 1, max: 150, message: 'Title is required' });
+const description = sanitizedTextSchema({ max: 5000, multiline: true }).optional();
+const namedText = sanitizedTextSchema({ min: 1, max: 80, message: 'Name is required' });
 /** Ids sent by clients must be real UUIDs (also used for :id path params). */
 export const uuidSchema = z.string().trim().uuid('Must be a valid UUID');
 export const idParamSchema = z.object({ id: uuidSchema });
@@ -23,7 +25,7 @@ export const createMemorySchema = z
     title,
     description,
     date: optionalDate,
-    location: z.string().trim().max(150).optional(),
+    location: sanitizedTextSchema({ max: 150 }).optional(),
     categoryId: uuidSchema.nullable().optional(),
     tagIds: z.array(uuidSchema).max(20).optional(),
     isFavorite: z.boolean().optional(),
@@ -47,7 +49,7 @@ export const paginationSchema = z.object({
 /** POST /api/categories and PATCH /api/categories/:id */
 export const namedResourceSchema = z
   .object({
-    name: z.string().trim().min(1, 'Name is required').max(80),
+    name: namedText,
     color: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, 'Color must be a hex value like #3b82f6')
@@ -65,7 +67,7 @@ export const updateNamedResourceSchema = namedResourceSchema
 /** Tags have no colour; reject `color` instead of silently dropping it. */
 export const tagSchema = z
   .object({
-    name: z.string().trim().min(1, 'Name is required').max(80),
+    name: namedText,
   })
   .strict();
 

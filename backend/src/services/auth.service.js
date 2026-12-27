@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { sanitizeSingleLineText } from '@life-memory/shared';
 import { env } from '../config/env.js';
 import { db, publicUser } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
@@ -111,7 +112,7 @@ export async function register({ email, password, displayName }) {
     id: randomUUID(),
     email: normalizedEmail,
     passwordHash: await bcrypt.hash(password, SALT_ROUNDS),
-    displayName: displayName || normalizedEmail.split('@')[0],
+    displayName: sanitizeSingleLineText(displayName || normalizedEmail.split('@')[0]).trim(),
     emailVerified: false,
     // AI training is opt-in; new accounts start with consent explicitly off (LM-280).
     aiTrainingConsent: false,
@@ -171,17 +172,21 @@ export function getProfile(user) {
 }
 
 export async function updateProfile(user, patch) {
-  const emailChanged = Boolean(patch.email && patch.email !== user.email);
+  const safePatch = { ...patch };
+  if (typeof safePatch.displayName === 'string') {
+    safePatch.displayName = sanitizeSingleLineText(safePatch.displayName).trim();
+  }
+  const emailChanged = Boolean(safePatch.email && safePatch.email !== user.email);
 
   if (emailChanged) {
-    const taken = await db.findUserByEmail(patch.email);
+    const taken = await db.findUserByEmail(safePatch.email);
     if (taken) {
       throw new HttpError(409, 'That email is already in use');
     }
   }
 
   const updated = await db.updateUser(user.id, {
-    ...patch,
+    ...safePatch,
     // A new address is unverified until the owner clicks the link we send below.
     ...(emailChanged ? { emailVerified: false } : {}),
     updatedAt: now(),
