@@ -81,13 +81,15 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
 - Every lookup requires the authenticated owner's `userId` plus the `memoryId` in the URL, and
   `resolveMediaPath()` refuses any stored path that would escape the media root.
 - Files are written with `0o600` permissions and the `wx` flag (no overwrite).
+- Note for the PostgreSQL migration: the Prisma `MediaFile` model currently derives ownership through its `memory` relation (no `userId` column/composite FK), while the JSON-store row carries `userId` for owner-scoped lookups. Keep owner scoping enforced through the memory join or add the matching column/constraint when the Prisma layer becomes live.
 
 ## Resource limits
 
 Multer buffers one upload part in memory before validation, so a request can hold up to 50 MiB of
-the Node.js heap. The route is protected by authentication, and deployments should pair it with the
-request rate limiter (`middleware/rateLimit.js`). Streaming/object-storage uploads are a planned
-follow-up to remove per-request memory pressure at high volume.
+the Node.js heap. Uploads are already covered by the global `/api` per-IP rate limiter
+(`middleware/rateLimit.js`, default 300 requests / 15 min), but that still allows memory pressure at
+concurrency. A tighter per-route limiter/concurrency cap or a streaming/object-storage upload path
+is the planned follow-up.
 
 ## Deletion lifecycle
 
@@ -110,7 +112,7 @@ follow-up to remove per-request memory pressure at high volume.
 
 - `backend/test/file-validation.test.js` — full allow-list/signature/size matrix for the validator.
 - `backend/test/media-storage.test.js` — path containment, generated names, write/remove helpers.
-- `backend/test/media.http.test.js` — upload/list/delete lifecycle (HTTP), allowed kinds, rejection
-  before storage, the 50 MiB cap (`413`), cross-account/cross-memory isolation, cascade on
-  memory/account deletion and statistics integration.
+- `backend/test/media.http.test.js` — upload/list/delete lifecycle (HTTP), accented UTF-8 filenames,
+  allowed kinds, rejection before storage, the 50 MiB cap (`413`), cross-account/cross-memory
+  isolation, cascade on memory/account deletion and statistics integration.
 - `backend/test/statistics.test.js` — `totalMedia` counts the owner's uploaded rows only.

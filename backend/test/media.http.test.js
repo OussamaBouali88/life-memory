@@ -169,6 +169,29 @@ test('owner can upload, list and delete validated private media', async () => {
   assert.equal(deleteAgain.status, 404);
 });
 
+test('accented UTF-8 upload filenames are preserved verbatim', async () => {
+  const user = await makeUser('utf8-names');
+  const token = signAccessToken(user);
+  const memory = await createMemory(token, 'Été');
+
+  const names = ["l'été (1).png", 'photo-été.png'];
+  for (const filename of names) {
+    const uploaded = await uploadMedia(token, memory.id, { filename });
+    assert.equal(uploaded.status, 201);
+    assert.equal(uploaded.body.media.fileName, filename);
+    const id = uploaded.body.media.id;
+    const list = await request(`/memories/${memory.id}/media`, { token });
+    assert.equal(list.status, 200);
+    assert.equal(list.body.media.find((item) => item.id === id)?.fileName, filename);
+  }
+
+  const files = await storedFiles(`${user.id}/${memory.id}/`);
+  assert.equal(files.length, 2);
+  for (const path of files) {
+    assert.match(path, new RegExp(`^${user.id}/${memory.id}/[0-9a-f-]{36}\\.png$`));
+  }
+});
+
 test('image, video and audio uploads are accepted with their verified type', async () => {
   const user = await makeUser('kinds');
   const token = signAccessToken(user);

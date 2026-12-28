@@ -9,9 +9,11 @@ import { HttpError } from '../lib/http-error.js';
  * leading bytes before anything is written to storage. Limits cap the file
  * size (matching the validator) and the number of surrounding form parts.
  *
- * Resource note: a single request can still buffer up to 50 MiB in memory.
- * Pair this route with request rate limiting (see middleware/rateLimit.js) and
- * consider a streaming/object-storage upload path before high-volume traffic.
+ * Resource note: uploads already sit behind the global `/api` per-IP rate
+ * limiter (see app.js, default 300 req / 15 min). A single request can still
+ * buffer up to 50 MiB in memory, so concurrency can still exhaust the heap: a
+ * tighter per-route limiter/concurrency cap or a streaming/object-storage
+ * upload path is the planned follow-up.
  */
 const MAX_FORM_FIELDS = 10;
 const MAX_FORM_PARTS = 12;
@@ -20,6 +22,8 @@ const FILE_FIELD = 'file';
 
 const upload = multer({
   storage: multer.memoryStorage(),
+  // Browsers send multipart filenames as UTF-8; busboy defaults to latin1.
+  defParamCharset: 'utf8',
   limits: {
     fileSize: MAX_MEDIA_BYTES,
     files: 1,

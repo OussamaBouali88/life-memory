@@ -99,8 +99,6 @@ export async function deleteMedia(user, memoryId, mediaId) {
   // memory or account is deleted, so a concurrent upload to the same memory
   // cannot lose its freshly written file to a non-atomic last-row check.
   await ignoreStorageError(() => removeMediaFile(removed.storagePath));
-
-  return removed;
 }
 
 /** Remove every stored media file for a memory that was just deleted. */
