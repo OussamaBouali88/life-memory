@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sanitizedTextSchema } from '../sanitize.js';
 import { uuidSchema } from './memory.js';
 
 /** GET /api/search sort options (LM-258/259). */
@@ -35,10 +36,10 @@ const tagIdList = z
 /** GET /api/search query params, shared by backend validation and the frontend helper. */
 export const searchQuerySchema = z
   .object({
-    q: z
-      .string()
-      .trim()
-      .max(2000, 'Query must be 2000 characters or less')
+    q: sanitizedTextSchema({
+      max: 2000,
+      maxMessage: 'Query must be 2000 characters or less',
+    })
       .optional()
       .default(''),
     mode: z.enum(['lexical', 'semantic']).optional(),

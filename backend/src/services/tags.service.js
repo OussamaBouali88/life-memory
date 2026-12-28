@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { sanitizeSingleLineText } from '@life-memory/shared';
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 
 const now = () => new Date().toISOString();
+const cleanName = (value) => sanitizeSingleLineText(value).trim();
 
 export async function listTags(user, { page = 1, limit = 20 } = {}) {
   const all = await db.listTagsByUser(user.id);
@@ -21,7 +23,7 @@ export async function createTag(user, input) {
   const tag = await db.createTag({
     id: randomUUID(),
     userId: user.id,
-    name: input.name,
+    name: cleanName(input.name),
     createdAt: timestamp,
     updatedAt: timestamp,
   });
@@ -34,7 +36,7 @@ export async function createTag(user, input) {
 
 export async function updateTag(user, id, input) {
   const patch = { updatedAt: now() };
-  if (input.name !== undefined) patch.name = input.name;
+  if (input.name !== undefined) patch.name = cleanName(input.name);
 
   const tag = await db.updateTagForUser(id, user.id, patch);
   if (tag?.conflict) {

@@ -9,6 +9,16 @@ const app = express();
 
 app.disable('x-powered-by');
 
+// User-generated content is returned as JSON; prevent MIME sniffing and make
+// sure responses can never be rendered as an active HTML document (LM-275).
+// Runs first so error, 403 and 429 responses carry the headers too.
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
+
 // Strict CORS: only configured origins receive CORS headers; other browser
 // origins are rejected before they reach any handler (LM-274).
 app.use(cors(createCorsOptions(env.CORS_ORIGIN)));
