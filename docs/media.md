@@ -63,7 +63,7 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
 | File part in a field other than `file` | 400 | `UNEXPECTED_FILE` |
 | More than one file part | 400 | `TOO_MANY_FILES` |
 | Broken multipart framing / too many fields | 400 | `INVALID_MULTIPART` |
-| Empty, traversal-only or control-character filename | 400 | `INVALID_FILE_NAME` |
+| Empty, traversal-only, control-character or >255-character filename | 400 | `INVALID_FILE_NAME` |
 | Missing / non-binary file content | 400 | `INVALID_FILE_CONTENT` |
 | Zero-byte file | 400 | `EMPTY_FILE` |
 | Declared size does not match the buffer | 400 | `INVALID_FILE_SIZE` |
@@ -80,7 +80,7 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
   `<userId>/<memoryId>/<uuid><extension>`. The client file name never participates in the path.
 - Every lookup requires the authenticated owner's `userId` plus the `memoryId` in the URL, and
   `resolveMediaPath()` refuses any stored path that would escape the media root.
-- Files are written with `0o600` permissions and the `wx` flag (no overwrite).
+- Files are written with `0o600` permissions and the `wx` flag (no overwrite); created directories use `0o700`.
 - Note for the PostgreSQL migration: the Prisma `MediaFile` model currently derives ownership through its `memory` relation (no `userId` column/composite FK), while the JSON-store row carries `userId` for owner-scoped lookups. Keep owner scoping enforced through the memory join or add the matching column/constraint when the Prisma layer becomes live.
 
 ## Resource limits

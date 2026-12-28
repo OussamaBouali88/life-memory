@@ -52,12 +52,17 @@ export function buildStoragePath(userId, memoryId, extension) {
 export async function writeMediaFile(relativePath, buffer, root = mediaStorageRoot()) {
   const absolute = resolveMediaPath(relativePath, root);
   try {
-    await mkdir(dirname(absolute), { recursive: true });
+    await mkdir(dirname(absolute), { recursive: true, mode: 0o700 });
     // `wx` refuses to overwrite an existing file even if a generated id
     // collides or a path were ever reused.
     await writeFile(absolute, buffer, { flag: 'wx', mode: 0o600 });
   } catch (error) {
     if (error instanceof HttpError) throw error;
+    // A mid-write failure (e.g. ENOSPC) can leave a partial file with no DB
+    // row; drop it best-effort. EEXIST created nothing, so keep that file.
+    if (error?.code !== 'EEXIST') {
+      await rm(absolute, { force: true }).catch(() => {});
+    }
     throw storageError();
   }
   return absolute;

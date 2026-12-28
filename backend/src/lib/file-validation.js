@@ -105,7 +105,7 @@ function sanitizeFileName(originalname) {
   }
 
   const fileName = trimmed.split(/[\\/]/).pop();
-  if (!fileName || fileName === '.' || fileName === '..') {
+  if (!fileName || fileName === '.' || fileName === '..' || fileName.length > 255) {
     reject(400, 'File name is invalid', 'INVALID_FILE_NAME');
   }
 

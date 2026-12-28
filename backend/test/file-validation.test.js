@@ -139,6 +139,7 @@ test('invalid upload file names are rejected', () => {
     'folder/',
     'bad\u0000name.png',
     'line\nbreak.png',
+    `${'a'.repeat(252)}.png`,
     undefined,
     123,
   ]) {
@@ -148,6 +149,16 @@ test('invalid upload file names are rejected', () => {
       `expected ${JSON.stringify(originalname)} to be rejected`,
     );
   }
+
+  // 255 characters is the display-name limit; unicode names count per code unit.
+  assert.equal(
+    validateMediaUpload(upload({ originalname: `${'a'.repeat(251)}.png` })).fileName,
+    `${'a'.repeat(251)}.png`,
+  );
+  assert.equal(
+    validateMediaUpload(upload({ originalname: 'été-photo.png' })).fileName,
+    'été-photo.png',
+  );
 });
 
 test('unsupported MIME types are rejected, including executable and SVG content', () => {

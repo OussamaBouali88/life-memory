@@ -414,7 +414,8 @@ export const db = {
     return read((state) =>
       state.mediaFiles
         .filter((file) => file.memoryId === memoryId && file.userId === userId)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        // Stable sort: same-millisecond ties keep insertion order.
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         .map((file) => ({ ...file })),
     );
   },
