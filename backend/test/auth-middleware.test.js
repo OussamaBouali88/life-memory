@@ -248,7 +248,9 @@ test('HTTP: public routes stay public and valid tokens identify only their owner
   const media = await fetch(`${base}/memories/${randomUUID()}/media`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  assert.equal(media.status, 501);
+  // Media endpoints are live since LM-245; a foreign/missing memory is a 404.
+  assert.equal(media.status, 404);
+  assert.deepEqual(await media.json(), { error: 'Memory not found' });
 });
 
 test.after(async () => {

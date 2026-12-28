@@ -8,7 +8,7 @@ real records — no placeholder values. Requires `Authorization: Bearer <accessT
 ```json
 {
   "totalMemories": 4,
-  "totalMedia": 0,
+  "totalMedia": 1,
   "favorites": 2,
   "uncategorized": 1,
   "topCategories": [
@@ -24,7 +24,7 @@ real records — no placeholder values. Requires `Authorization: Bearer <accessT
 | Field | Calculation |
 | --- | --- |
 | `totalMemories` | Number of memories owned by `req.user.id` |
-| `totalMedia` | Sum of `memory.media.length` across owned memories; currently `0` until LM-245 adds media persistence |
+| `totalMedia` | Number of media files owned by `req.user.id` (`db.countMediaByUser`), including files uploaded via LM-245 |
 | `favorites` | Owned memories with `isFavorite === true` |
 | `uncategorized` | Owned memories with no category or a stale category id |
 | `topCategories` | Owned categories with at least one memory, sorted by count descending then name, limited to 8 |
@@ -32,8 +32,8 @@ real records — no placeholder values. Requires `Authorization: Bearer <accessT
 
 ## Isolation
 
-All source collections are read through `db.listMemoriesByUser(user.id)` and
-`db.listCategoriesByUser(user.id)`. Categories are matched by id against the caller's own
+All source collections are read through `db.listMemoriesByUser(user.id)`,
+`db.listCategoriesByUser(user.id)` and `db.countMediaByUser(user.id)`. Categories are matched by id against the caller's own
 categories, so a stale or foreign category id cannot leak into `topCategories` or inflate counts.
 Unauthenticated requests get `401`.
 

@@ -3,6 +3,7 @@ import { sanitizeMultilineText, sanitizeSingleLineText } from '@life-memory/shar
 import { db } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
 import { deleteStoredEmbedding, embedAndStoreMemory } from './embedding.service.js';
+import { discardMemoryMedia } from './media.service.js';
 
 const cleanSingleLine = (value) => sanitizeSingleLineText(value).trim();
 const cleanMultiline = (value) => sanitizeMultilineText(value).trim();
@@ -140,5 +141,7 @@ export async function deleteMemory(user, id) {
     throw new HttpError(404, 'Memory not found');
   }
 
+  // Media rows were cascaded by the store; remove their private files too.
+  await discardMemoryMedia(user.id, id);
   return { deleted: true };
 }

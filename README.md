@@ -153,6 +153,9 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | GET | `/api/memories/:id` | ✅ | Read one memory (owner only) (LM-241) |
 | PATCH | `/api/memories/:id` | ✅ | Partially update a memory (LM-241) |
 | DELETE | `/api/memories/:id` | ✅ | Delete a memory (LM-241) |
+| GET | `/api/memories/:memoryId/media` | ✅ | List a memory's media (LM-245) |
+| POST | `/api/memories/:memoryId/media` | ✅ | Upload one validated media file via Multer (LM-245) |
+| DELETE | `/api/memories/:memoryId/media/:mediaId` | ✅ | Delete a media file and its stored bytes (LM-245) |
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
 | GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
 
@@ -171,8 +174,6 @@ fully working; the rest return `501 Not Implemented` with the ticket that will f
 | PATCH / DELETE | `/api/categories/:id` | Rename/recolor or delete a category (LM-248) |
 | GET / POST | `/api/tags` | List / create tags (LM-249) |
 | PATCH / DELETE | `/api/tags/:id` | Rename or delete a tag (LM-249) |
-| GET / POST | `/api/memories/:id/media` | List / upload media — 501 until LM-245 |
-| DELETE | `/api/memories/:id/media/:mediaId` | Delete media — 501 until LM-245 |
 | GET / POST | `/api/conversations` | List / create AI conversations (LM-260) |
 | GET / POST | `/api/conversations/:id/messages` | List / send messages in an owned conversation (LM-260) |
 
@@ -188,6 +189,18 @@ lists. Both lookups return `404` for another user's resource.
 Until Epic 02 adds PostgreSQL + pgvector, data is persisted in `backend/data/db.json`
 (gitignored). Point `STORE_FILE` at another path if needed; services already talk to an async
 repository so swapping the store does not change the API.
+
+## Media uploads (LM-245)
+
+`POST /api/memories/:memoryId/media` accepts one `multipart/form-data` file part named `file`
+(images, video or audio up to 50 MiB). Multer buffers the part in memory with strict limits and
+`validateMediaUpload()` checks MIME type, extension and magic bytes **before** the file is stored
+under a generated private path; rejected uploads write nothing. `GET /api/memories/:memoryId/media`
+lists metadata and `DELETE /api/memories/:memoryId/media/:mediaId` removes the row and file. No
+public static route serves uploaded bytes; every media route requires the Bearer token and is
+owner-scoped (`404` for missing or foreign rows). Deleting a memory or account removes its media
+rows and private directory. `MEDIA_STORAGE_DIR` overrides the default `backend/data/media` root.
+See [docs/media.md](./docs/media.md) for the full contract and error codes.
 
 ## AI privacy (LM-280)
 

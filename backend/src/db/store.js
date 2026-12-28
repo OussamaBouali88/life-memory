@@ -26,6 +26,7 @@ const emptyState = () => ({
   refreshTokens: [],
   categories: [],
   tags: [],
+  mediaFiles: [],
   conversations: [],
   messages: [],
 });
@@ -49,6 +50,7 @@ async function load() {
       cache.memories ??= [];
       cache.categories ??= [];
       cache.tags ??= [];
+      cache.mediaFiles ??= [];
       cache.authTokens ??= [];
       cache.refreshTokens ??= [];
       cache.conversations ??= [];
@@ -184,6 +186,7 @@ export const db = {
       state.refreshTokens = state.refreshTokens.filter((token) => token.userId !== id);
       state.categories = state.categories.filter((category) => category.userId !== id);
       state.tags = state.tags.filter((tag) => tag.userId !== id);
+      state.mediaFiles = state.mediaFiles.filter((file) => file.userId !== id);
       const conversationIds = new Set(
         state.conversations.filter((c) => c.userId === id).map((c) => c.id),
       );
@@ -386,7 +389,48 @@ export const db = {
       );
       if (index === -1) return false;
       state.memories.splice(index, 1);
+      // Media rows cascade with their memory, mirroring the Prisma relation
+      // and the private file directory removed by memory.service.js.
+      state.mediaFiles = state.mediaFiles.filter(
+        (file) => file.memoryId !== id || file.userId !== userId,
+      );
       return true;
+    });
+  },
+
+  /** Attach a validated media record to a memory the caller owns (LM-245). */
+  createMediaFile(file) {
+    return mutate((state) => {
+      const memory = state.memories.find(
+        (item) => item.id === file.memoryId && item.userId === file.userId,
+      );
+      if (!memory) return null;
+      state.mediaFiles.push(file);
+      return { ...file };
+    });
+  },
+
+  listMediaByMemory(memoryId, userId) {
+    return read((state) =>
+      state.mediaFiles
+        .filter((file) => file.memoryId === memoryId && file.userId === userId)
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+        .map((file) => ({ ...file })),
+    );
+  },
+
+  countMediaByUser(userId) {
+    return read((state) => state.mediaFiles.filter((file) => file.userId === userId).length);
+  },
+
+  deleteMediaFile(id, memoryId, userId) {
+    return mutate((state) => {
+      const index = state.mediaFiles.findIndex(
+        (file) => file.id === id && file.memoryId === memoryId && file.userId === userId,
+      );
+      if (index === -1) return null;
+      const [removed] = state.mediaFiles.splice(index, 1);
+      return { ...removed };
     });
   },
 
