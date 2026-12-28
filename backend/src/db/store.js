@@ -420,6 +420,15 @@ export const db = {
     );
   },
 
+  findMediaFileForUser(id, memoryId, userId) {
+    return read((state) => {
+      const file = state.mediaFiles.find(
+        (item) => item.id === id && item.memoryId === memoryId && item.userId === userId,
+      );
+      return file ? { ...file } : null;
+    });
+  },
+
   countMediaByUser(userId) {
     return read((state) => state.mediaFiles.filter((file) => file.userId === userId).length);
   },

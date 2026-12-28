@@ -9,6 +9,7 @@ process.env.MEDIA_STORAGE_DIR = join(dir, 'media');
 
 const {
   buildStoragePath,
+  locateMediaFile,
   mediaStorageRoot,
   removeMediaFile,
   resolveMediaPath,
@@ -67,6 +68,23 @@ test('write and remove round-trip inside the root', async () => {
   // Traversal paths are refused before touching the filesystem.
   await assert.rejects(writeMediaFile('../escape.png', Buffer.from('x'), root), storageError);
   await assert.rejects(removeMediaFile('../escape.png', root), storageError);
+});
+
+test('locateMediaFile returns the read path or 404 without escaping the root', async () => {
+  const root = join(dir, 'locate');
+  const relative = buildStoragePath('user-1', 'memory-1', '.png');
+  const written = await writeMediaFile(relative, Buffer.from('image-bytes'), root);
+
+  const located = await locateMediaFile(relative, root);
+  assert.equal(located.absolutePath, written);
+  assert.equal(located.sizeBytes, 11);
+
+  await removeMediaFile(relative, root);
+  await assert.rejects(
+    locateMediaFile(relative, root),
+    (error) => error.status === 404 && error.message === 'Media not found',
+  );
+  await assert.rejects(locateMediaFile('../escape.png', root), storageError);
 });
 
 test.after(async () => {

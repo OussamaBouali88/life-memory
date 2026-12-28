@@ -4,6 +4,7 @@ import { validateMediaUpload } from '../lib/file-validation.js';
 import { HttpError } from '../lib/http-error.js';
 import {
   buildStoragePath,
+  locateMediaFile,
   removeMediaFile,
   removeMemoryMediaDirectory,
   removeUserMediaDirectory,
@@ -11,7 +12,7 @@ import {
 } from '../lib/media-storage.js';
 
 /**
- * Memory media lifecycle (LM-245).
+ * Memory media (LM-245) and private access (LM-276).
  *
  * Uploads are validated from their bytes before anything is written; files are
  * stored under generated server-side names and are never exposed as a public
@@ -28,6 +29,8 @@ function presentMedia(file) {
     mimeType: file.mimeType,
     sizeBytes: Number(file.sizeBytes),
     createdAt: file.createdAt,
+    // Authenticated route; clients must send the Bearer access token.
+    url: `/api/memories/${file.memoryId}/media/${file.id}/file`,
   };
 }
 
@@ -87,6 +90,17 @@ export async function uploadMedia(user, memoryId, file) {
   }
 
   return presentMedia(created);
+}
+
+/** Resolve one owned media row and its private file path for streaming. */
+export async function getMediaFile(user, memoryId, mediaId) {
+  const file = await db.findMediaFileForUser(mediaId, memoryId, user.id);
+  if (!file) {
+    throw new HttpError(404, 'Media not found');
+  }
+
+  const { absolutePath } = await locateMediaFile(file.storagePath);
+  return { media: file, absolutePath };
 }
 
 export async function deleteMedia(user, memoryId, mediaId) {

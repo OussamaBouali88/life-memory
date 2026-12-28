@@ -58,7 +58,7 @@ const envSchema = z
     AI_RETRIEVAL_TOP_K: z.coerce.number().int().min(1).max(20).default(5),
     AI_RETRIEVAL_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.15),
 
-    // Private media files (LM-245). Defaults to backend/data/media
+    // Private media files (LM-245 / LM-276). Defaults to backend/data/media
     // (gitignored) and is never served by a public static route.
     MEDIA_STORAGE_DIR: z.string().trim().min(1).optional(),
 

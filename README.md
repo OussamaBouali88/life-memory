@@ -155,6 +155,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | DELETE | `/api/memories/:id` | ✅ | Delete a memory (LM-241) |
 | GET | `/api/memories/:memoryId/media` | ✅ | List a memory's media (LM-245) |
 | POST | `/api/memories/:memoryId/media` | ✅ | Upload one validated media file via Multer (LM-245) |
+| GET | `/api/memories/:memoryId/media/:mediaId/file` | ✅ | Stream a private media file (owner only) (LM-276) |
 | DELETE | `/api/memories/:memoryId/media/:mediaId` | ✅ | Delete a media file and its stored bytes (LM-245) |
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
 | GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
@@ -190,17 +191,19 @@ Until Epic 02 adds PostgreSQL + pgvector, data is persisted in `backend/data/db.
 (gitignored). Point `STORE_FILE` at another path if needed; services already talk to an async
 repository so swapping the store does not change the API.
 
-## Media uploads (LM-245)
+## Media uploads and private access (LM-245 / LM-276)
 
 `POST /api/memories/:memoryId/media` accepts one `multipart/form-data` file part named `file`
 (images, video or audio up to 50 MiB). Multer buffers the part in memory with strict limits and
 `validateMediaUpload()` checks MIME type, extension and magic bytes **before** the file is stored
 under a generated private path; rejected uploads write nothing. `GET /api/memories/:memoryId/media`
-lists metadata and `DELETE /api/memories/:memoryId/media/:mediaId` removes the row and file. No
-public static route serves uploaded bytes; every media route requires the Bearer token and is
-owner-scoped (`404` for missing or foreign rows). Deleting a memory or account removes its media
-rows and private directory. `MEDIA_STORAGE_DIR` overrides the default `backend/data/media` root.
-See [docs/media.md](./docs/media.md) for the full contract and error codes.
+lists metadata, `GET /api/memories/:memoryId/media/:mediaId/file` streams the bytes with the verified
+`Content-Type`, `Content-Disposition`, `Cache-Control: private, no-store`, `nosniff` and `Range`
+support, and `DELETE` removes the row and file. No public static route serves media; every media
+route requires the Bearer token and is owner-scoped (`404` for missing or foreign rows). Deleting a
+memory or account removes its media rows and private directory. `MEDIA_STORAGE_DIR` overrides the
+default `backend/data/media` root. See [docs/media.md](./docs/media.md) for the full contract and
+error codes.
 
 ## AI privacy (LM-280)
 

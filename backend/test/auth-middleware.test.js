@@ -170,6 +170,7 @@ test('HTTP: every protected API route rejects missing and invalid tokens', async
     ['DELETE', `/memories/${id}`],
     ['GET', `/memories/${id}/media`],
     ['POST', `/memories/${id}/media`],
+    ['GET', `/memories/${id}/media/${randomUUID()}/file`],
     ['DELETE', `/memories/${id}/media/${randomUUID()}`],
     ['GET', '/categories'],
     ['POST', '/categories'],

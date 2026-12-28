@@ -1,8 +1,8 @@
-# Media uploads (LM-245)
+# Media uploads and private file access (LM-245, LM-276)
 
 LM-245 adds validated media uploads with Multer and persistent media rows attached to a memory.
-LM-276 (private file access) builds on this lifecycle to serve bytes back through an authenticated
-route; until then media files stay on private disk with no read endpoint.
+LM-276 keeps every uploaded file private: nothing is served from a public static path, and the only
+way to read bytes back is an authenticated, owner-scoped API route.
 
 ## Endpoints
 
@@ -13,6 +13,7 @@ and foreign memories/media both return `404`, so the API never confirms another 
 | --- | --- | --- |
 | GET | `/api/memories/:memoryId/media` | List media metadata for the memory |
 | POST | `/api/memories/:memoryId/media` | Upload one file in the multipart `file` field |
+| GET | `/api/memories/:memoryId/media/:mediaId/file` | Stream the private file (supports `Range`) |
 | DELETE | `/api/memories/:memoryId/media/:mediaId` | Delete the row and its stored file |
 
 ### Upload
@@ -41,13 +42,15 @@ Success: `201 Created`
     "fileName": "holiday.png",
     "mimeType": "image/png",
     "sizeBytes": 123456,
-    "createdAt": "2026-12-27T10:00:00.000Z"
+    "createdAt": "2026-12-27T10:00:00.000Z",
+    "url": "/api/memories/<memoryId>/media/<mediaId>/file"
   }
 }
 ```
 
 `fileName` is the sanitized original name kept for display only. `storagePath`, `userId` and the
-server-side file name are never returned.
+server-side file name are never returned. The `url` is an API route, not a public link: clients
+must attach the Bearer token when requesting it.
 
 ### Error contract
 
@@ -59,6 +62,7 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
 | Malformed path ids | 400 | — (`Validation failed`) |
 | Memory missing or owned by another account | 404 | — |
 | Media missing, foreign or attached to another memory | 404 | — |
+| Stored file missing on disk | 404 | — |
 | No `file` part (field-only multipart or JSON body) | 400 | `FILE_REQUIRED` |
 | File part in a field other than `file` | 400 | `UNEXPECTED_FILE` |
 | More than one file part | 400 | `TOO_MANY_FILES` |
@@ -72,7 +76,16 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
 | File exceeds 50 MiB | 413 | `FILE_TOO_LARGE` (includes `maxBytes`) |
 | MIME type not in the allow-list | 415 | `UNSUPPORTED_FILE_TYPE` |
 
-## Private storage
+### Download
+
+`GET /api/memories/:memoryId/media/:mediaId/file` streams the stored bytes with:
+
+- `Content-Type` from the stored, validated MIME type (never guessed from the request or file name)
+- `Content-Disposition: inline` with an ASCII fallback and RFC 5987 UTF-8 `filename*`
+- `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`
+- `Range` support through Express `sendFile` for audio/video playback
+
+## Private storage (LM-276)
 
 - Files live under `MEDIA_STORAGE_DIR` (defaults to `backend/data/media`, inside the gitignored
   `backend/data/` directory). No Express static or public directory mounts it.
@@ -111,8 +124,10 @@ is the planned follow-up.
 `npm test -w @life-memory/backend` runs:
 
 - `backend/test/file-validation.test.js` — full allow-list/signature/size matrix for the validator.
-- `backend/test/media-storage.test.js` — path containment, generated names, write/remove helpers.
-- `backend/test/media.http.test.js` — upload/list/delete lifecycle (HTTP), accented UTF-8 filenames,
-  allowed kinds, rejection before storage, the 50 MiB cap (`413`), cross-account/cross-memory
-  isolation, cascade on memory/account deletion and statistics integration.
+- `backend/test/media-storage.test.js` — path containment, generated names, write/remove/locate
+  helpers.
+- `backend/test/media.http.test.js` — upload/list/download/delete lifecycle (HTTP), accented UTF-8
+  filenames, allowed kinds, rejection before storage, the 50 MiB cap (`413`), private streaming
+  headers and `Range` (`206`), cross-account/cross-memory isolation, cascade on memory/account
+  deletion, missing-file handling and statistics integration.
 - `backend/test/statistics.test.js` — `totalMedia` counts the owner's uploaded rows only.

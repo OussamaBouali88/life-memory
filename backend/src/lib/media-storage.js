@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { env } from '../config/env.js';
 import { HttpError } from './http-error.js';
 
 /**
- * Private media storage (LM-245).
+ * Private media storage (LM-245 / LM-276).
  *
  * Uploaded files never live under a public static mount. They are stored under
  * a private root (MEDIA_STORAGE_DIR, default backend/data/media) with generated
- * UUID-based paths; LM-276 adds the authenticated read path. The client-supplied
- * file name is display metadata only.
+ * UUID-based paths and are only read through an authenticated, owner-scoped API
+ * route. The client-supplied file name is display metadata only.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const defaultRoot = resolve(here, '../../data/media');
@@ -66,6 +66,18 @@ export async function writeMediaFile(relativePath, buffer, root = mediaStorageRo
     throw storageError();
   }
   return absolute;
+}
+
+/** Return the absolute path of an existing stored file, or 404 when missing. */
+export async function locateMediaFile(relativePath, root = mediaStorageRoot()) {
+  const absolute = resolveMediaPath(relativePath, root);
+  try {
+    const info = await stat(absolute);
+    if (!info.isFile()) throw new Error('not a file');
+    return { absolutePath: absolute, sizeBytes: info.size };
+  } catch {
+    throw new HttpError(404, 'Media not found');
+  }
 }
 
 export async function removeMediaFile(relativePath, root = mediaStorageRoot()) {
