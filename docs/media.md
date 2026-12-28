@@ -83,7 +83,9 @@ Errors keep the API's `{ error, details? }` shape; `details.code` is stable for 
 - `Content-Type` from the stored, validated MIME type (never guessed from the request or file name)
 - `Content-Disposition: inline` with an ASCII fallback and RFC 5987 UTF-8 `filename*`
 - `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`
-- `Range` support through Express `sendFile` for audio/video playback
+- `Range` support through Express `sendFile` for audio/video playback: `206` for byte ranges
+  (single and suffix ranges), and `416` with `Content-Range: bytes */<size>` and the JSON
+  `{ error }` shape for an unsatisfiable range
 
 ## Private storage (LM-276)
 

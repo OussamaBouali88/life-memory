@@ -16,10 +16,15 @@ export async function uploadMedia(req, res) {
  */
 function contentDisposition(fileName) {
   const fallback = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
-  return `inline; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  // RFC 5987 attr-char excludes ' ( ) *, which encodeURIComponent leaves as-is.
+  const encoded = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `inline; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-export async function downloadMedia(req, res) {
+export async function downloadMedia(req, res, next) {
   const { media, absolutePath } = await mediaService.getMediaFile(
     req.user,
     req.params.memoryId,
@@ -33,7 +38,24 @@ export async function downloadMedia(req, res) {
   res.setHeader('Content-Disposition', contentDisposition(media.fileName));
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.sendFile(absolutePath);
+  // A callback lets a file removed after locateMediaFile() return the same 404
+  // instead of an aborted/500 response.
+  res.sendFile(absolutePath, (error) => {
+    if (!error) return;
+    if (res.headersSent) {
+      res.destroy(error);
+      return;
+    }
+    // Errors before streaming (e.g. 416) use the JSON error contract, not the
+    // file headers prepared above.
+    res.removeHeader('Content-Type');
+    res.removeHeader('Content-Disposition');
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+      res.status(404).json({ error: 'Media not found' });
+      return;
+    }
+    next(error);
+  });
 }
 
 export async function deleteMedia(req, res) {

@@ -22,6 +22,7 @@ delete process.env.OPENAI_API_KEY;
 process.env.DATABASE_URL = '';
 
 const { db } = await import('../src/db/store.js');
+const { downloadMedia } = await import('../src/controllers/media.controller.js');
 const { signAccessToken } = await import('../src/lib/tokens.js');
 const { MAX_MEDIA_BYTES } = await import('../src/lib/file-validation.js');
 const { default: app } = await import('../src/app.js');
@@ -265,6 +266,24 @@ test('owner can stream private media with safe headers and byte ranges', async (
   assert.equal(partial.headers.get('content-range'), `bytes 0-3/${PNG.length}`);
   assert.deepEqual(Buffer.from(await partial.arrayBuffer()), PNG.subarray(0, 4));
 
+  // Suffix range: the last 4 bytes.
+  const suffix = await download(token, memory.id, media.id, { Range: 'bytes=-4' });
+  assert.equal(suffix.status, 206);
+  assert.equal(
+    suffix.headers.get('content-range'),
+    `bytes ${PNG.length - 4}-${PNG.length - 1}/${PNG.length}`,
+  );
+  assert.deepEqual(Buffer.from(await suffix.arrayBuffer()), PNG.subarray(-4));
+
+  // Unsatisfiable range: 416 keeps the API JSON error shape.
+  const unsatisfiable = await download(token, memory.id, media.id, {
+    Range: `bytes=${PNG.length}-`,
+  });
+  assert.equal(unsatisfiable.status, 416);
+  assert.equal(unsatisfiable.headers.get('content-range'), `bytes */${PNG.length}`);
+  assert.match(unsatisfiable.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(await unsatisfiable.json(), { error: 'Range Not Satisfiable' });
+
   const deleted = await request(`/memories/${memory.id}/media/${media.id}`, {
     method: 'DELETE',
     token,
@@ -274,6 +293,61 @@ test('owner can stream private media with safe headers and byte ranges', async (
   const gone = await download(token, memory.id, media.id);
   assert.equal(gone.status, 404);
   assert.deepEqual(await gone.json(), { error: 'Media not found' });
+});
+
+test('RFC 5987 filename* encodes apostrophe, parentheses and exclamation mark', async () => {
+  const user = await makeUser('rfc5987');
+  const token = signAccessToken(user);
+  const memory = await createMemory(token, 'Filename encoding');
+  const uploaded = await uploadMedia(token, memory.id, { filename: "l'ete (final)!.png" });
+  assert.equal(uploaded.status, 201);
+
+  const file = await download(token, memory.id, uploaded.body.media.id);
+  assert.equal(file.status, 200);
+  assert.equal(
+    file.headers.get('content-disposition'),
+    // `!` is a valid RFC 5987 attr-char, so only ' ( ) are percent-encoded.
+    `inline; filename="l'ete (final)!.png"; filename*=UTF-8''l%27ete%20%28final%29!.png`,
+  );
+  await file.arrayBuffer();
+});
+
+test('a file removed between lookup and sendFile resolves to 404, not 500', async () => {
+  const user = await makeUser('vanished');
+  const token = signAccessToken(user);
+  const memory = await createMemory(token, 'Vanished');
+  const media = (await uploadMedia(token, memory.id)).body.media;
+
+  // Invoke the controller with a response stub whose sendFile simulates the
+  // file disappearing after locateMediaFile() stat'ed it.
+  let passedNext;
+  const headers = new Map();
+  const responded = new Promise((resolve) => {
+    const res = {
+      headersSent: false,
+      setHeader: (name, value) => headers.set(name.toLowerCase(), value),
+      removeHeader: (name) => headers.delete(name.toLowerCase()),
+      status(code) {
+        this.statusCode = code;
+        return this;
+      },
+      json(body) {
+        resolve({ status: this.statusCode, body });
+        return this;
+      },
+      sendFile(_path, callback) {
+        callback(Object.assign(new Error('ENOENT: no such file'), { code: 'ENOENT' }));
+      },
+    };
+    downloadMedia({ user, params: { memoryId: memory.id, mediaId: media.id } }, res, (error) => {
+      passedNext = error;
+    });
+  });
+  const result = await responded;
+  assert.equal(result.status, 404);
+  assert.deepEqual(result.body, { error: 'Media not found' });
+  assert.equal(headers.get('content-type'), undefined);
+  assert.equal(passedNext, undefined);
 });
 
 test('invalid uploads are rejected before anything is written to storage', async () => {
