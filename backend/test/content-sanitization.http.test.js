@@ -218,6 +218,48 @@ test('profile display names are sanitized and responses carry safe JSON headers'
   assert.match(health.headers.get('content-type') ?? '', /application\/json/i);
 });
 
+test('multiply-encoded markup is rejected and never stored as empty content', async () => {
+  const user = await makeUser('encoded-owner');
+  const token = signAccessToken(user);
+  const payload = '&amp;#60;script&amp;#62;alert(1)&amp;#60;/script&amp;#62;';
+  const memoriesBefore = (await db.listMemoriesByUser(user.id)).length;
+  const categoriesBefore = (await db.listCategoriesByUser(user.id)).length;
+  const tagsBefore = (await db.listTagsByUser(user.id)).length;
+
+  for (const [target, body] of [
+    ['/memories', { title: payload }],
+    ['/categories', { name: payload, color: '#3b82f6' }],
+    ['/tags', { name: payload }],
+    ['/auth/me', { displayName: payload }],
+    ['/conversations', { title: payload }],
+  ]) {
+    const method = target === '/auth/me' ? 'PATCH' : 'POST';
+    const rejected = await call(target, { method, token, body });
+    assert.equal(rejected.status, 400, `${method} ${target}`);
+    assert.equal(rejected.body.error, 'Validation failed', `${method} ${target}`);
+  }
+
+  const conversation = await call('/conversations', { method: 'POST', token, body: {} });
+  assert.equal(conversation.status, 201);
+  const rejectedMessage = await call(`/conversations/${conversation.body.conversation.id}/messages`, {
+    method: 'POST',
+    token,
+    body: { content: payload },
+  });
+  assert.equal(rejectedMessage.status, 400);
+  assert.equal(rejectedMessage.body.error, 'Validation failed');
+
+  assert.equal((await db.listMemoriesByUser(user.id)).length, memoriesBefore);
+  assert.equal((await db.listCategoriesByUser(user.id)).length, categoriesBefore);
+  assert.equal((await db.listTagsByUser(user.id)).length, tagsBefore);
+  assert.equal((await db.findUserById(user.id)).displayName, 'encoded-owner');
+  const messages = await call(`/conversations/${conversation.body.conversation.id}/messages`, {
+    token,
+  });
+  assert.equal(messages.status, 200);
+  assert.equal(messages.body.messages.length, 0);
+});
+
 test.after(async () => {
   await new Promise((resolve) => server.close(resolve));
   await rm(dir, { recursive: true, force: true });

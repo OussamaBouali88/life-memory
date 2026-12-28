@@ -12,6 +12,8 @@ const forbiddenSinks = [
   /document\.write\s*\(/,
   /\beval\s*\(/,
   /new\s+Function\s*\(/,
+  /javascript\s*:/i,
+  /data:\s*text\/html/i,
 ];
 
 async function listSourceFiles(directory) {

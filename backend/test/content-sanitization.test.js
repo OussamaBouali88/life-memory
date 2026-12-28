@@ -35,6 +35,39 @@ test('single-line and multiline sanitizers strip markup, encoded payloads and co
   assert.equal(sanitizeMultilineText(' A\u0000B\u0007C\u000BD '), ' ABCD ');
 });
 
+test('sanitization is idempotent and removes multiply-encoded markup', () => {
+  const samples = [
+    '&amp;#60;script&amp;#62;alert(1)&amp;#60;/script&amp;#62;',
+    '&amp;amp;#60;b&amp;amp;#62;Hi&amp;amp;#60;/b&amp;amp;#62;',
+    '&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;',
+    '&am<b>p;lt;b&gt;x&lt;/b&gt;',
+    '1 < 2 & 3 > 2',
+    'Tom &amp; Jerry',
+    'A\u0000B\nC &amp;amp; D',
+  ];
+  for (const sample of samples) {
+    const single = sanitizeSingleLineText(sample);
+    assert.equal(sanitizeSingleLineText(single), single, JSON.stringify(sample));
+    const multiline = sanitizeMultilineText(sample);
+    assert.equal(sanitizeMultilineText(multiline), multiline, JSON.stringify(sample));
+  }
+
+  assert.equal(sanitizeSingleLineText('1 < 2 & 3 > 2'), '1 < 2 & 3 > 2');
+  assert.equal(sanitizeSingleLineText('Tom &amp; Jerry'), 'Tom & Jerry');
+  assert.equal(
+    sanitizeSingleLineText('&amp;amp;#60;b&amp;amp;#62;Hi&amp;amp;#60;/b&amp;amp;#62;'),
+    'Hi',
+  );
+  for (const encoded of [
+    '&amp;#60;script&amp;#62;alert(1)&amp;#60;/script&amp;#62;',
+    '&amp;amp;#60;script&amp;amp;#62;alert(1)&amp;amp;#60;/script&amp;amp;#62;',
+    '&#x26;#x3C;script&#x26;#x3E;alert(1)&#x26;#x3C;/script&#x26;#x3E;',
+  ]) {
+    assert.equal(sanitizeSingleLineText(encoded), '', encoded);
+    assert.equal(sanitizeMultilineText(encoded), '', encoded);
+  }
+});
+
 test('escapeHtml encodes every HTML-significant character for HTML contexts', () => {
   assert.equal(
     escapeHtml(`<script>alert("x" & 'y')</script>`),

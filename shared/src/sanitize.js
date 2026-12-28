@@ -46,6 +46,9 @@ function decodeBasicEntities(value) {
 }
 
 function stripMarkup(value) {
+  if (!value.includes('<')) {
+    return value;
+  }
   let current = value;
   for (let pass = 0; pass < 8; pass += 1) {
     const next = current
@@ -75,14 +78,40 @@ function normalizeControls(value, multiline) {
     : text.replace(/[\u0000-\u001F\u007F-\u009F]/g, '');
 }
 
+// Decode entities until none remain so multiply-encoded markup (&amp;#60;script&amp;#62;)
+// is exposed and stripped. Every decode replaces at least 4 characters with 1,
+// so the loop strictly shrinks the string and always terminates.
+function decodeEntitiesToFixedPoint(value) {
+  let current = value.normalize('NFC');
+  while (current.includes('&')) {
+    const next = decodeBasicEntities(current);
+    if (next === current) {
+      break;
+    }
+    current = next;
+  }
+  return current.normalize('NFC');
+}
+
+// Repeat decode/normalize/strip until the output stops changing so sanitize is
+// idempotent: sanitize(sanitize(x)) === sanitize(x), even when stripping a tag
+// joins pieces into a new entity (&am<b>p;).
 function sanitize(value, multiline) {
   if (typeof value !== 'string') {
     return value;
   }
-  let text = decodeBasicEntities(value.normalize('NFC'));
-  text = normalizeControls(text, multiline);
-  text = stripMarkup(text);
-  return normalizeControls(text, multiline);
+  let text = value.normalize('NFC');
+  for (;;) {
+    let next = decodeEntitiesToFixedPoint(text);
+    next = normalizeControls(next, multiline);
+    next = stripMarkup(next);
+    next = normalizeControls(next, multiline);
+    next = decodeEntitiesToFixedPoint(next);
+    if (next === text) {
+      return next;
+    }
+    text = next;
+  }
 }
 
 export function sanitizeSingleLineText(value) {

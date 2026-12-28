@@ -8,8 +8,10 @@ to services such as search and the AI assistant.
 The shared schemas in `@life-memory/shared` use `sanitizedTextSchema` from
 `shared/src/sanitize.js`, so the backend and frontend apply the same rules:
 
-- Unicode NFC normalization and basic HTML entity decoding (`&lt;`, `&#60;`,
-  `&amp;`, ...) before filtering.
+- Unicode NFC normalization and repeated HTML entity decoding (`&lt;`, `&#60;`,
+  `&amp;`, ...) interleaved with markup stripping until the value stops
+  changing, so sanitization is idempotent and nested-encoded markup such as
+  `&amp;#60;script&amp;#62;` is removed before validation.
 - Removal of dangerous element blocks (`script`, `style`, `iframe`, `object`,
   `embed`, `noscript`, `template`, `svg`, `math`), HTML comments, declarations
   and processing instructions.
