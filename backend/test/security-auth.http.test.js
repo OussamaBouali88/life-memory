@@ -118,6 +118,8 @@ test('unauthenticated requests are rejected before handlers on every protected r
     ['POST', '/conversations', { title: 'No auth' }],
     ['GET', `/conversations/${id}/messages`],
     ['POST', `/conversations/${id}/messages`, { content: 'No auth' }],
+    ['GET', '/search'],
+    ['GET', '/statistics'],
   ];
 
   for (const [method, path, body] of routes) {
@@ -442,6 +444,55 @@ test('API input authorization blocks role, owner and verification field injectio
   assert.equal(sameLoginError.status, 401);
   assert.equal(wrongPasswordError.status, 401);
   assert.equal(sameLoginError.body.error, wrongPasswordError.body.error);
+});
+
+test('malformed dates, oversized credentials and invalid calendar days are rejected', async () => {
+  const user = await seedUser('date-validation');
+  const token = signAccessToken(user);
+
+  for (const date of [true, false, 123, ['2026-01-01'], {}]) {
+    const response = await request('/memories', {
+      method: 'POST',
+      token,
+      body: { title: 'Bad date', date },
+    });
+    assert.equal(response.status, 400, `date ${JSON.stringify(date)} must be rejected`);
+    assert.equal(response.body.error, 'Validation failed');
+  }
+
+  const saved = await request('/memories', {
+    method: 'POST',
+    token,
+    body: { title: 'Good date', date: '2026-01-01' },
+  });
+  assert.equal(saved.status, 201);
+  assert.equal(saved.body.memory.date.slice(0, 10), '2026-01-01');
+
+  const cleared = await request(`/memories/${saved.body.memory.id}`, {
+    method: 'PATCH',
+    token,
+    body: { date: null },
+  });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.memory.date, null);
+
+  for (const path of [
+    '/search?dateFrom=2026-02-30',
+    '/search?dateTo=2026-13-01',
+    '/search?dateFrom=2026-01-01&dateTo=2025-12-31',
+  ]) {
+    const response = await request(path, { token });
+    assert.equal(response.status, 400, path);
+  }
+
+  const goodSearch = await request('/search?dateFrom=2026-01-01&dateTo=2026-12-31', { token });
+  assert.equal(goodSearch.status, 200);
+
+  const longPassword = await request('/auth/login', {
+    method: 'POST',
+    body: { email: user.email, password: 'x'.repeat(129) },
+  });
+  assert.equal(longPassword.status, 400);
 });
 
 test('malformed resource ids are rejected with 400 before handlers run', async () => {

@@ -36,8 +36,9 @@ store methods and the composite foreign keys in the Prisma migration.
 5. **Database constraints.** `@@unique([id, userId])` on `Memory`, `Category` and `Tag` (the
    models with data behind them today) and the composite `(memoryId, userId)` / `(tagId, userId)`
    FKs in `memory_tag` make cross-account links impossible even if application code is wrong
-   (see the Prisma migration). `Conversation` is currently a 501 stub and has no composite unique
-   yet; it needs one when its endpoints are implemented.
+   (see the Prisma migration). `Conversation` is implemented with the same pattern; its
+   `(id, user_id)` composite unique and owner-safe message FK are documented in
+   [conversations.md](./conversations.md).
 
 6. **Data-layer ownership enforcement (LM-221).** The store itself requires every owned row to
    reference an existing account and rejects any update that tries to change `userId`.

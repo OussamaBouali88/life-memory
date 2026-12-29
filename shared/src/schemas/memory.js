@@ -11,11 +11,22 @@ export const memoryIdParamSchema = z.object({ memoryId: uuidSchema });
 export const mediaIdParamSchema = z.object({ memoryId: uuidSchema, mediaId: uuidSchema });
 
 /**
- * `z.coerce.date()` alone turns null into new Date(null) = 1970-01-01.
+ * `z.coerce.date()` alone turns null into new Date(null) = 1970-01-01, and
+ * would also accept booleans, numbers and arrays as dates.
  * null must survive so PATCH can clear a memory's date.
  */
 const optionalDate = z.preprocess(
-  (value) => (value === null ? null : value),
+  (value) => {
+    if (
+      value === null ||
+      value === undefined ||
+      typeof value === 'string' ||
+      value instanceof Date
+    ) {
+      return value;
+    }
+    return Number.NaN;
+  },
   z.coerce.date().nullable().optional(),
 );
 

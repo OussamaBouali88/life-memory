@@ -13,8 +13,9 @@ export const sendMessageSchema = z
   .object({
     content: sanitizedTextSchema({
       min: 1,
-      max: 10_000,
+      max: 2_000,
       message: 'Message cannot be empty',
+      maxMessage: 'Message must be 2000 characters or less',
       multiline: true,
     }),
   })

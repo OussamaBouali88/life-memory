@@ -4,6 +4,8 @@ import { sanitizedTextSchema } from '../sanitize.js';
 /** Common building blocks, reused across schemas. */
 export const emailSchema = z.string().trim().toLowerCase().email('Enter a valid email address');
 export const passwordSchema = z.string().min(8, 'Password must be at least 8 characters').max(128);
+/** Refresh tokens are opaque strings; cap length to reject oversized payloads. */
+const refreshTokenSchema = z.string().min(1).max(512);
 
 /** POST /api/auth/register */
 export const registerSchema = z
@@ -18,14 +20,14 @@ export const registerSchema = z
 export const loginSchema = z
   .object({
     email: emailSchema,
-    password: z.string().min(1, 'Password is required'),
+    password: z.string().min(1, 'Password is required').max(128),
   })
   .strict();
 
 /** POST /api/auth/refresh */
 export const refreshSchema = z
   .object({
-    refreshToken: z.string().min(1).optional(),
+    refreshToken: refreshTokenSchema.optional(),
   })
   .strict();
 
@@ -47,7 +49,7 @@ export const updateProfileSchema = z
 /** PUT /api/auth/me/password */
 export const changePasswordSchema = z
   .object({
-    currentPassword: z.string().min(1, 'Current password is required'),
+    currentPassword: z.string().min(1, 'Current password is required').max(128),
     newPassword: passwordSchema,
   })
   .strict()
@@ -59,7 +61,7 @@ export const changePasswordSchema = z
 /** DELETE /api/auth/me */
 export const deleteAccountSchema = z
   .object({
-    password: z.string().min(1, 'Password is required to delete the account'),
+    password: z.string().min(1, 'Password is required to delete the account').max(128),
   })
   .strict();
 

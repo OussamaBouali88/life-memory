@@ -122,6 +122,24 @@ test('invalid payloads and unknown conversations are rejected', async () => {
   assert.equal(missing.status, 404);
 });
 
+test('messages over the retrieval limit are rejected before persistence', async () => {
+  const alice = await makeUser('alice');
+  const token = signAccessToken(alice);
+  const { data } = await request('/conversations', { method: 'POST', token, body: {} });
+  const id = data.conversation.id;
+
+  const rejected = await request(`/conversations/${id}/messages`, {
+    method: 'POST',
+    token,
+    body: { content: 'a'.repeat(2001) },
+  });
+  assert.equal(rejected.status, 400);
+
+  const messages = await request(`/conversations/${id}/messages`, { token });
+  assert.equal(messages.status, 200);
+  assert.deepEqual(messages.data.messages, []);
+});
+
 test('deleting an account removes its conversations and messages', async () => {
   const alice = await makeUser('alice');
   const token = signAccessToken(alice);

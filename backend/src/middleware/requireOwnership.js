@@ -13,7 +13,10 @@ import { HttpError } from '../lib/http-error.js';
  *     controller);
  *   // controller reads req.resource
  */
-export function requireOwnership(loadOwned, { param = 'id', attachAs = 'resource' } = {}) {
+export function requireOwnership(
+  loadOwned,
+  { param = 'id', attachAs = 'resource', message = 'Not found' } = {},
+) {
   return async function ownershipGuard(req, res, next) {
     try {
       if (!req.user?.id) {
@@ -22,7 +25,7 @@ export function requireOwnership(loadOwned, { param = 'id', attachAs = 'resource
 
       const resource = await loadOwned(req.params[param], req.user.id);
       if (!resource) {
-        return res.status(404).json({ error: 'Not found' });
+        return res.status(404).json({ error: message });
       }
 
       // Even if a future loader forgets to scope its query, the row must still

@@ -454,6 +454,33 @@ test('uploads larger than the configured cap are rejected with 413 and nothing i
   assert.deepEqual(await storedFiles(`${user.id}/`), []);
 });
 
+test('foreign uploads are rejected before the multipart parser runs', async () => {
+  const alice = await makeUser('alice');
+  const bob = await makeUser('bob');
+  const aliceToken = signAccessToken(alice);
+  const bobToken = signAccessToken(bob);
+  const memory = await createMemory(aliceToken, 'Private memory');
+
+  const rawUpload = (token) =>
+    fetch(`${base}/memories/${memory.id}/media`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'multipart/form-data; boundary=broken',
+      },
+      body: 'not a valid multipart body',
+    });
+
+  const foreign = await rawUpload(bobToken);
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(await foreign.json(), { error: 'Memory not found' });
+
+  // The owner still reaches the parser and gets the malformed-upload error.
+  const owner = await rawUpload(aliceToken);
+  assert.equal(owner.status, 400);
+  assert.equal((await owner.json()).details.code, 'INVALID_MULTIPART');
+});
+
 test('media is owner-scoped: another account cannot list, upload or delete it', async () => {
   const alice = await makeUser('alice-owner');
   const bob = await makeUser('bob-other');
