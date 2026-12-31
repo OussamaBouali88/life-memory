@@ -74,6 +74,24 @@ export async function storeEmbedding(memory, { vector, model, prisma, dimensions
   return { stored: affected > 0, dimensions: vector.length, model };
 }
 
+/**
+ * Remove every pgvector embedding belonging to the account's memories before
+ * the account rows are purged (LM-279). Best-effort when no DATABASE_URL is
+ * configured, matching the other embedding helpers.
+ */
+export async function deleteAllUserEmbeddings(userId, options = {}) {
+  const prisma = options.prisma ?? getPrisma();
+  if (!prisma) return { deleted: 0, reason: 'DATABASE_URL not configured' };
+
+  const affected = await prisma.$executeRaw`
+    DELETE FROM "memory_embeddings" e
+      USING "memories" m
+      WHERE e."memory_id" = m."id"
+        AND m."user_id" = ${userId}::uuid
+  `;
+  return { deleted: affected };
+}
+
 /** Remove an embedding before its memory is deleted (owner-scoped). */
 export async function deleteStoredEmbedding(memoryId, userId, options = {}) {
   const prisma = options.prisma ?? getPrisma();

@@ -148,7 +148,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | GET | `/api/auth/me` | ✅ | Read the current profile (LM-228) |
 | PATCH | `/api/auth/me` | ✅ | Update name / email (LM-228) |
 | PUT | `/api/auth/me/password` | ✅ | Change password, invalidating other sessions |
-| DELETE | `/api/auth/me` | ✅ | Delete the account and its data (LM-229) |
+| DELETE | `/api/auth/me` | ✅ | Delete the account and purge all its data (LM-229, LM-279) — see [docs/full-data-purge.md](./docs/full-data-purge.md) |
 | GET | `/api/privacy/ai` | ✅ | Read AI training consent (LM-280) |
 | PUT | `/api/privacy/ai` | ✅ | Grant or withdraw explicit AI training consent (LM-280) |
 | GET | `/api/memories` | ✅ | List the current user's memories |

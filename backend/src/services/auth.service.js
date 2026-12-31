@@ -14,6 +14,7 @@ import {
 } from '../lib/one-time-tokens.js';
 import { createRefreshTokenService } from '../lib/refresh-tokens.js';
 import { issueTokens } from '../lib/tokens.js';
+import { deleteAllUserEmbeddings } from './embedding.service.js';
 import { discardUserMedia } from './media.service.js';
 
 const SALT_ROUNDS = 10;
@@ -304,8 +305,20 @@ export async function deleteAccount(user, { password }) {
     throw new HttpError(400, 'Password is incorrect');
   }
 
+  // Purge in dependency order: pgvector embeddings first (while the memory
+  // rows still exist to identify them), then every owned store row, then the
+  // private media files on disk. Storage/embedding failures are logged by code
+  // only so paths or provider payloads never reach the logs.
+  try {
+    const result = await deleteAllUserEmbeddings(account.id);
+    if (!result.deleted && result.reason && result.reason !== 'DATABASE_URL not configured') {
+      console.warn(`[life-memory] embedding purge skipped (${result.reason})`);
+    }
+  } catch (error) {
+    console.warn(`[life-memory] embedding purge failed (${error?.code ?? error?.status ?? 'unknown'})`);
+  }
+
   await db.deleteUser(account.id);
-  // Account deletion cascaded the rows; remove the private media files as well.
   await discardUserMedia(account.id);
   return { deleted: true };
 }
