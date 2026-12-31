@@ -301,6 +301,21 @@ The suite uses temporary stores and covers unauthorized access, JWT expiry and r
 API authorization, cross-account data isolation, media file validation and AI privacy gates. See
 [docs/security-tests.md](./docs/security-tests.md) for the coverage map and test conventions.
 
+## Functional tests (LM-281)
+
+`backend/test/functional.test.js` is part of the backend test run and walks the complete user
+journeys over HTTP: account registration/login/logout, memory CRUD, private media uploads,
+keyword/natural search and filters, chronological/year navigation, AI Q&A and statistics. See
+[docs/functional-testing.md](./docs/functional-testing.md) for the coverage map.
+
+## Cross-browser tests (LM-284)
+
+`npm run test:e2e` runs the Playwright journey on Chrome, Edge and Firefox at desktop (1280×800)
+and mobile (390×844) viewports against an isolated backend and Vite dev server. Install the
+Playwright browsers once with `npx playwright install chromium firefox`; Chrome and Edge use the
+system installations. See [docs/cross-browser-testing.md](./docs/cross-browser-testing.md) for the
+matrix and latest results.
+
 ### Transactional email (LM-227)
 
 Password reset and email verification links are generated server-side and stored as SHA-256
@@ -326,13 +341,13 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/forgot-password` | Public | Request a reset link |
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
-| `/dashboard` | ✅ | Dashboard |
+| `/dashboard` | ✅ | Personal activity, real statistics and recent memories (LM-235) |
 | `/memories` | ✅ | Browse, search, filter, sort, delete and favorite memories (LM-244, LM-246) |
 | `/memories/new` | ✅ | Create a memory with private media uploads (LM-242) |
 | `/memories/:id` | ✅ | Memory details, inline edit, media gallery and delete (LM-243, LM-246) |
 | `/timeline` | ✅ | Day/week/month/year timeline with period navigation, date/year jumps and On This Day panel (LM-250..LM-253) |
 | `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
-| `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |
+| `/explore` | ✅ | Rediscover previous experiences by year/on this day/random, plus search, filter and sort (LM-254, LM-258/259) |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |
 | `/settings` | ✅ | Profile, appearance preferences, password and account deletion |
 

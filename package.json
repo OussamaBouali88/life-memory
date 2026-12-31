@@ -18,9 +18,11 @@
     "dev:frontend": "npm run dev -w @life-memory/frontend",
     "build": "npm run build -w @life-memory/frontend",
     "build:verify": "npm run build && npm run verify:build -w @life-memory/frontend",
-    "start": "npm run start -w @life-memory/backend"
+    "start": "npm run start -w @life-memory/backend",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.58.0",
     "concurrently": "^9.1.2"
   }
 }

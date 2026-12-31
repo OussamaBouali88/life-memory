@@ -25,6 +25,11 @@ backend/data/
 Thumbs.db
 coverage/
 
+# End-to-end test runtime output (LM-284)
+.e2e/
+test-results/
+playwright-report/
+
 # Editors
 .idea/
 .vscode/*
