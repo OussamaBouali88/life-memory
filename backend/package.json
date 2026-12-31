@@ -9,6 +9,7 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "test": "node --test",
+    "db:seed:categories": "node scripts/seed-default-categories.js",
     "bench": "node scripts/performance-benchmark.mjs",
     "postinstall": "prisma generate",
     "db:generate": "prisma generate",

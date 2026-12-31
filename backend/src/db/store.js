@@ -155,6 +155,11 @@ export const db = {
     return read((state) => state.users.find((user) => user.id === id) ?? null);
   },
 
+  /** Public user identities for maintenance/backfill scripts (no password hashes). */
+  findUsers() {
+    return read((state) => state.users.map(({ id, email }) => ({ id, email })));
+  },
+
   createUser(user) {
     return mutate((state) => {
       // Uniqueness is checked inside the serialized write (case-insensitive,

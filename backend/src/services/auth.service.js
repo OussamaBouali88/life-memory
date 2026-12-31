@@ -4,6 +4,7 @@ import { sanitizeSingleLineText } from '@life-memory/shared';
 import { env } from '../config/env.js';
 import { db, publicUser } from '../db/store.js';
 import { HttpError } from '../lib/http-error.js';
+import { seedDefaultCategories } from '../lib/default-categories.js';
 import { sendPasswordResetEmail, sendVerificationEmail } from '../lib/mailer.js';
 import {
   RESEND_COOLDOWN_MS,
@@ -127,6 +128,7 @@ export async function register({ email, password, displayName }) {
   if (!user) {
     throw new HttpError(409, 'An account with this email already exists');
   }
+  await seedDefaultCategories(user.id);
 
   const session = await sessionFor(user);
   const verification = await sendVerification(user);

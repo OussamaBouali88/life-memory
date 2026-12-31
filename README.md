@@ -186,6 +186,8 @@ user_id)` foreign key; see [docs/conversations.md](./docs/conversations.md). Sen
 it and returns a grounded assistant reply from the user's own memories (LM-264/265); see
 [docs/ai-rag.md](./docs/ai-rag.md).
 
+New accounts are seeded with nine default categories (`isDefault: true`); see [docs/default-categories.md](./docs/default-categories.md). Existing accounts can be backfilled with `npm run db:seed:categories -w @life-memory/backend`.
+
 Categories and tags are per-user and unique by name (case-insensitive): a duplicate returns `409`.
 Deleting a category clears it from the user's memories; deleting a tag strips it from their tag
 lists. Both lookups return `404` for another user's resource.
