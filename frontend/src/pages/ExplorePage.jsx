@@ -3,13 +3,21 @@ import {
   SEARCH_MODE_OPTIONS,
   SEARCH_SORT_OPTIONS,
 } from '@life-memory/shared';
-import { CalendarDays, Heart, MapPin, Search, Sparkles } from 'lucide-react';
+import { CalendarDays, Heart, History, MapPin, Search, Shuffle, Sparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert } from '../components/ui/Alert.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { Input } from '../components/ui/Input.jsx';
 import { api, apiErrorMessage } from '../lib/api.js';
+import { fetchAllPages } from '../lib/categories.js';
+import {
+  exploreYearRange,
+  formatYearsAgo,
+  groupMemoriesByYear,
+  onThisDay,
+  pickRandomMemory,
+} from '../lib/explore.js';
 import { buildSearchParams } from '../lib/search.js';
 
 const PAGE_SIZE = 10;
@@ -54,6 +62,37 @@ export function ExplorePage() {
   const [categories, setCategories] = useState([]);
   const [tags, setTags] = useState([]);
   const [filterMetaError, setFilterMetaError] = useState('');
+  const [allMemories, setAllMemories] = useState(null);
+  const [rediscoverLoading, setRediscoverLoading] = useState(true);
+  const [rediscoverError, setRediscoverError] = useState('');
+  const [rediscoverRetry, setRediscoverRetry] = useState(0);
+  const [featuredId, setFeaturedId] = useState(null);
+
+  // Rediscovery (LM-254) needs the full account history, not just one search page.
+  useEffect(() => {
+    let active = true;
+    setRediscoverLoading(true);
+    setRediscoverError('');
+
+    fetchAllPages((path, config) => api.get(path, config), '/api/memories', 'memories')
+      .then((list) => {
+        if (active) setAllMemories(list);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setAllMemories([]);
+        setRediscoverError(
+          apiErrorMessage(err, 'Could not load your memories for rediscovery.'),
+        );
+      })
+      .finally(() => {
+        if (active) setRediscoverLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [rediscoverRetry]);
 
   useEffect(() => {
     let active = true;
@@ -153,8 +192,40 @@ export function ExplorePage() {
     }));
   }
 
+  function surpriseMe() {
+    const pool = allMemories ?? [];
+    if (pool.length === 0) return;
+    let pick = pickRandomMemory(pool);
+    if (pool.length > 1 && pick?.id === featuredId) {
+      pick = pickRandomMemory(pool.filter((memory) => memory.id !== featuredId));
+    }
+    setFeaturedId(pick?.id ?? null);
+  }
+
+  function browseYear(year) {
+    const range = exploreYearRange(year);
+    if (!range) return;
+    updateFilters(range);
+    if (typeof document !== 'undefined') {
+      document.getElementById('explore-results')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
+
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
   const tagNames = new Map(tags.map((tag) => [tag.id, tag.name]));
+
+  const memoryList = allMemories ?? [];
+  const onThisDayMemories = onThisDay(memoryList, new Date());
+  const yearGroups = groupMemoriesByYear(memoryList);
+  const featuredMemory = featuredId
+    ? (memoryList.find((memory) => memory.id === featuredId) ?? null)
+    : null;
+  const activeYear =
+    yearGroups.find(
+      (group) =>
+        filters.dateFrom === `${group.year}-01-01` &&
+        filters.dateTo === `${group.year}-12-31`,
+    )?.year ?? null;
 
   const results = response?.results ?? [];
   const total = response?.total ?? 0;
@@ -189,12 +260,229 @@ export function ExplorePage() {
           Explore My Past
         </p>
         <h1 className="mt-1 text-3xl font-bold text-slate-900 dark:text-white">
-          Search your memories
+          Rediscover your memories
         </h1>
         <p className="mt-2 text-slate-500 dark:text-slate-400">
-          Ask a question or filter by keyword, category, tag, date or media type — only from your own memories.
+          Revisit moments from previous years, jump into a chapter by year, or ask a question and
+          filter by keyword, category, tag, date or media type — only from your own memories.
         </p>
       </header>
+
+      <section aria-labelledby="rediscover-heading" className="space-y-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2
+              id="rediscover-heading"
+              className="text-lg font-semibold text-slate-900 dark:text-white"
+            >
+              Rediscover your past
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              A few ways back into the moments you have already saved.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={surpriseMe}
+            disabled={rediscoverLoading || memoryList.length === 0}
+            className="shrink-0"
+          >
+            <Shuffle className="size-4" aria-hidden="true" />
+            Surprise me
+          </Button>
+        </div>
+
+        {rediscoverError ? (
+          <Alert tone="error">
+            <span className="flex flex-wrap items-center gap-3">
+              {rediscoverError}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setRediscoverRetry((key) => key + 1)}
+              >
+                Try again
+              </Button>
+            </span>
+          </Alert>
+        ) : rediscoverLoading ? (
+          <Card className="p-5 text-sm text-slate-500 dark:text-slate-400">
+            Gathering your moments…
+          </Card>
+        ) : memoryList.length === 0 ? (
+          <Card className="p-5 text-sm text-slate-500 dark:text-slate-400">
+            No memories to rediscover yet. Once you save memories with dates, they will resurface
+            here on this day, by year, and in random picks.
+          </Card>
+        ) : (
+          <>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card className="p-5">
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                    <History className="size-4 text-brand-500 dark:text-brand-300" aria-hidden="true" />
+                    On this day
+                  </h3>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {onThisDayMemories.length} {onThisDayMemories.length === 1 ? 'memory' : 'memories'}
+                  </span>
+                </div>
+                {onThisDayMemories.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+                    No memories from this day in previous years yet.
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-3">
+                    {onThisDayMemories.slice(0, 4).map((memory) => (
+                      <li
+                        key={memory.id}
+                        className="rounded-xl border border-slate-200 bg-surface-50 p-3 dark:border-white/10 dark:bg-white/5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <p className="min-w-0 text-sm font-semibold text-slate-900 dark:text-white">
+                            {memory.title}
+                          </p>
+                          <span className="shrink-0 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">
+                            {formatYearsAgo(memory.yearsAgo)}
+                          </span>
+                        </div>
+                        {memory.date ? (
+                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            {dateFormatter.format(new Date(memory.date))}
+                          </p>
+                        ) : null}
+                        {memory.description ? (
+                          <p className="mt-1 line-clamp-2 text-sm text-slate-600 dark:text-slate-300">
+                            {memory.description}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {onThisDayMemories.length > 4 ? (
+                  <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                    Showing 4 of {onThisDayMemories.length} memories from this day.
+                  </p>
+                ) : null}
+              </Card>
+
+              <Card className="p-5">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                  <CalendarDays className="size-4 text-brand-500 dark:text-brand-300" aria-hidden="true" />
+                  Memories by year
+                </h3>
+                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                  Pick a year to browse everything you saved from it.
+                </p>
+                {yearGroups.length === 0 ? (
+                  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+                    Add dates to your memories to browse them by year.
+                  </p>
+                ) : (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {yearGroups.map(({ year, memories }) => {
+                      const selected = activeYear === year;
+                      return (
+                        <button
+                          key={year}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => browseYear(year)}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
+                            selected
+                              ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-200'
+                              : 'border-slate-200 bg-surface-0 text-slate-600 hover:bg-surface-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5'
+                          }`}
+                        >
+                          {year}
+                          <span
+                            className={`rounded-full px-1.5 text-xs ${
+                              selected
+                                ? 'bg-brand-100 text-brand-700 dark:bg-brand-500/25 dark:text-brand-100'
+                                : 'bg-surface-100 text-slate-500 dark:bg-white/10 dark:text-slate-400'
+                            }`}
+                          >
+                            {memories.length}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {activeYear ? (
+                  <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                    Browsing {activeYear}. Clear the date filters below to see all years again.
+                  </p>
+                ) : null}
+              </Card>
+            </div>
+
+            {featuredMemory ? (
+              <Card className="border border-brand-200 bg-brand-50/60 p-5 dark:border-brand-500/30 dark:bg-brand-500/10">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-2 text-xs font-semibold tracking-wide text-brand-700 uppercase dark:text-brand-200">
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                    A random memory
+                  </p>
+                  <button
+                    type="button"
+                    onClick={surpriseMe}
+                    className="text-xs font-semibold text-brand-700 underline-offset-2 hover:underline dark:text-brand-200"
+                  >
+                    Show another
+                  </button>
+                </div>
+                <h3 className="mt-2 text-lg font-semibold text-slate-900 dark:text-white">
+                  {featuredMemory.title}
+                </h3>
+                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                  {featuredMemory.date ? (
+                    <span className="inline-flex items-center gap-1">
+                      <CalendarDays className="size-3.5" aria-hidden="true" />
+                      {dateFormatter.format(new Date(featuredMemory.date))}
+                    </span>
+                  ) : null}
+                  {featuredMemory.location ? (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="size-3.5" aria-hidden="true" />
+                      {featuredMemory.location}
+                    </span>
+                  ) : null}
+                  {featuredMemory.categoryId && categoryNames.get(featuredMemory.categoryId) ? (
+                    <span className="inline-flex items-center gap-1">
+                      {categoryNames.get(featuredMemory.categoryId)}
+                    </span>
+                  ) : null}
+                </p>
+                {featuredMemory.description ? (
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+                    {featuredMemory.description}
+                  </p>
+                ) : null}
+                {(featuredMemory.tagIds ?? []).length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {(featuredMemory.tagIds ?? [])
+                      .map((tagId) => tagNames.get(tagId))
+                      .filter(Boolean)
+                      .map((name) => (
+                        <span
+                          key={name}
+                          className="inline-flex items-center rounded-full bg-white/70 px-2 py-0.5 text-xs text-slate-600 dark:bg-white/10 dark:text-slate-300"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                  </div>
+                ) : null}
+              </Card>
+            ) : null}
+          </>
+        )}
+      </section>
 
       <Card className="p-4 sm:p-5">
         <form onSubmit={submitSearch} noValidate className="space-y-4">
@@ -380,7 +668,7 @@ export function ExplorePage() {
         </form>
       </Card>
 
-      <div className="space-y-1">
+      <div id="explore-results" className="scroll-mt-24 space-y-1">
         <p className="text-sm text-slate-500 dark:text-slate-400" aria-live="polite">
           {summary}
         </p>
