@@ -12,9 +12,9 @@ import { seedDefaultCategories } from '../src/lib/default-categories.js';
 let created = 0;
 let users = 0;
 
-for (const user of await db.findUsers()) {
+for (const userId of await db.listUserIds()) {
   users += 1;
-  created += await seedDefaultCategories(user.id);
+  created += await seedDefaultCategories(userId);
 }
 
 console.log(`Default categories seeded: ${created} new rows across ${users} accounts.`);

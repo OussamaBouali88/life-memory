@@ -50,7 +50,7 @@ test('registration seeds the nine default categories for the new account only', 
     method: 'POST', token, body: { name: 'Hobbies' },
   });
   assert.equal(custom.status, 201);
-  assert.notEqual(custom.data.category.isDefault, true);
+  assert.equal(custom.data.category.isDefault, false);
 
   const another = await request('/auth/register', {
     method: 'POST',

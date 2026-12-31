@@ -155,9 +155,9 @@ export const db = {
     return read((state) => state.users.find((user) => user.id === id) ?? null);
   },
 
-  /** Public user identities for maintenance/backfill scripts (no password hashes). */
-  findUsers() {
-    return read((state) => state.users.map(({ id, email }) => ({ id, email })));
+  /** User ids for maintenance/backfill scripts (no password hashes). */
+  listUserIds() {
+    return read((state) => state.users.map(({ id }) => id));
   },
 
   createUser(user) {

@@ -24,6 +24,7 @@ export async function createCategory(user, input) {
     userId: user.id,
     name: cleanName(input.name),
     color: input.color ?? null,
+    isDefault: false,
     createdAt: timestamp,
     updatedAt: timestamp,
   });
