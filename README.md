@@ -161,6 +161,9 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | GET | `/api/memories/:memoryId/media/:mediaId/file` | ✅ | Stream a private media file (owner only) (LM-276) |
 | DELETE | `/api/memories/:memoryId/media/:mediaId` | ✅ | Delete a media file and its stored bytes (LM-245) |
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
+| GET | `/api/timeline` | ✅ | Memories grouped by day, week, month or year for the requested anchor day (LM-250/251) |
+| GET | `/api/timeline/years` | ✅ | Years that contain at least one memory, newest first (LM-252) |
+| GET | `/api/on-this-day` | ✅ | Memories from the same month-day in earlier years (LM-253) |
 | GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
 
 ### Scaffolded resources (LM-222)
@@ -269,6 +272,19 @@ candidates with the owner's filtered memories. Semantic search fails closed with
 
 `npm test -w @life-memory/frontend` covers the frontend query-param helper.
 
+## Timeline and On This Day (LM-250..LM-253)
+
+`GET /api/timeline?view=day|week|month|year&date=YYYY-MM-DD` returns the signed-in user's own
+memories grouped chronologically into buckets for the requested period (UTC calendar days, with
+days falling back to `createdAt`, `week` running Monday to Sunday and `year` returning twelve
+month buckets). `GET /api/timeline/years` lists the years that contain memories, and
+`GET /api/on-this-day?date=YYYY-MM-DD` returns same month-day memories from earlier years. All
+three endpoints require the Bearer token, validate their query params with the shared timeline
+schemas (`400` for invalid views or impossible dates), and are owner-scoped. The `/timeline`
+screen offers Day/Week/Month/Year views, previous/next and Today navigation, a jump-to-date-or-
+year form, year chips, URL-persisted view/date state and an "On this day" panel. See
+[docs/timeline.md](./docs/timeline.md) for the full contract.
+
 ## Security tests (LM-282)
 
 ```bash
@@ -305,7 +321,8 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories`, `/timeline` | ✅ | Navigation placeholders for later sprints |
+| `/memories` | ✅ | Navigation placeholder for a later sprint |
+| `/timeline` | ✅ | Day/week/month/year timeline with date/year jumps and "On this day" (LM-250..LM-253) |
 | `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
 | `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |
