@@ -151,6 +151,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | DELETE | `/api/auth/me` | ✅ | Delete the account and its data (LM-229) |
 | GET | `/api/privacy/ai` | ✅ | Read AI training consent (LM-280) |
 | PUT | `/api/privacy/ai` | ✅ | Grant or withdraw explicit AI training consent (LM-280) |
+| GET | `/api/privacy/export` | ✅ | Download all account data as JSON (LM-278) — see [docs/account-export.md](./docs/account-export.md) |
 | GET | `/api/memories` | ✅ | List the current user's memories |
 | POST | `/api/memories` | ✅ | Create a memory (LM-240) |
 | GET | `/api/memories/:id` | ✅ | Read one memory (owner only) (LM-241) |
