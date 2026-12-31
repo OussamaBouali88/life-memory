@@ -1,5 +1,5 @@
 import { env } from '../config/env.js';
-import { redactSensitive, safePath } from './logger.js';
+import { redactPaths, redactSensitive, safePath } from './logger.js';
 
 const TIMEOUT_MS = 3000;
 
@@ -33,8 +33,10 @@ export function createErrorReporter({
         error: {
           name: error?.name ?? 'Error',
           code: error?.code ?? null,
-          message: redactSensitive(
-            typeof error?.message === 'string' ? error.message.slice(0, 500) : 'Unknown error',
+          message: redactPaths(
+            redactSensitive(
+              typeof error?.message === 'string' ? error.message.slice(0, 500) : 'Unknown error',
+            ),
           ),
         },
       };

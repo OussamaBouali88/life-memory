@@ -1,3 +1,5 @@
+import { env } from '../config/env.js';
+
 /**
  * Structured JSON logging (LM-289).
  *
@@ -30,6 +32,9 @@ const REDACTED_KEYS = new Set([
 
 const BEARER_PATTERN = /\bBearer\s+[^\s,"']+/gi;
 const CREDENTIAL_URL_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)[^/\s@:]+:[^/\s@]+@/gi;
+// Absolute POSIX or Windows filesystem paths (not URLs: slashes preceded by a
+// word char or another slash are left alone).
+const PATH_PATTERN = /(?<![\w:/])(?:[A-Za-z]:[\\/]|\/)[^\s'",)]+/g;
 
 export function redactSensitive(value) {
   if (typeof value === 'string') {
@@ -52,6 +57,12 @@ export function redactSensitive(value) {
   return value;
 }
 
+/** Replace absolute filesystem paths with `[path]` after secret redaction. */
+export function redactPaths(value) {
+  if (typeof value !== 'string') return value;
+  return value.replace(PATH_PATTERN, '[path]');
+}
+
 /** Strip query strings so one-time tokens in URLs are never logged. */
 export function safePath(path) {
   if (typeof path !== 'string') return '';
@@ -71,11 +82,13 @@ export function createLogger({
   function log(severity, message, fields = {}) {
     if ((LEVELS[severity] ?? LEVELS.info) < threshold) return null;
     const line = JSON.stringify({
+      ...redactSensitive(fields),
+      // Base fields come last so caller fields can never overwrite the event
+      // name or metadata.
       timestamp: now(),
       level: severity,
       service: 'life-memory-backend',
-      message,
-      ...redactSensitive(fields),
+      message: typeof message === 'string' ? redactSensitive(message) : message,
     });
     write(line, severity);
     return line;
@@ -90,4 +103,4 @@ export function createLogger({
   };
 }
 
-export const logger = createLogger({ level: process.env.LOG_LEVEL ?? 'info' });
+export const logger = createLogger({ level: env.LOG_LEVEL });

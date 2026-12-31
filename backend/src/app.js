@@ -19,16 +19,18 @@ export function createApp({ log = logger, reporter = errorReporter } = {}) {
   app.disable('x-powered-by');
 
   // Per-request correlation id + structured access log. Query strings are
-  // stripped from the logged path so one-time tokens never land in logs.
+  // stripped from the logged path so one-time tokens never land in logs. Capture
+  // originalUrl before routing, which rewrites req.path to a stripped path.
   app.use((req, res, next) => {
     req.requestId = randomUUID();
     res.setHeader('X-Request-Id', req.requestId);
+    const requestPath = safePath(req.originalUrl);
     const startedAt = Date.now();
     res.on('finish', () => {
       log.info('request', {
         requestId: req.requestId,
         method: req.method,
-        path: safePath(req.path),
+        path: requestPath,
         status: res.statusCode,
         durationMs: Date.now() - startedAt,
       });
@@ -87,27 +89,36 @@ export function createApp({ log = logger, reporter = errorReporter } = {}) {
     res.status(404).json({ error: 'Not found' });
   });
 
-  app.use((error, req, res, _next) => {
+  app.use(createErrorHandler({ log, reporter }));
+
+  return app;
+}
+
+/** Express error handler, exported so 501/5xx behaviour can be tested directly. */
+export function createErrorHandler({ log = logger, reporter = errorReporter } = {}) {
+  return (error, req, res, _next) => {
     const status = error.status ?? 500;
+    const path = safePath(req.originalUrl ?? req.path ?? '');
     // 501 is an intentional "not implemented yet" response, not a server fault.
     if (status >= 500 && status !== 501) {
       log.error('unhandled_error', {
         requestId: req.requestId,
         method: req.method,
-        path: safePath(req.path),
+        path,
         status,
         code: error.code,
-        message: error.message,
+        errorName: error.name,
+        errorMessage: error.message,
       });
       // Fire-and-forget: monitoring must never delay or break the response.
       reporter
-        .report({ requestId: req.requestId, method: req.method, path: req.path, status, error })
+        .report({ requestId: req.requestId, method: req.method, path, status, error })
         .catch(() => {});
     } else if (status >= 400) {
       log.debug('request_error', {
         requestId: req.requestId,
         method: req.method,
-        path: safePath(req.path),
+        path,
         status,
         code: error.code,
       });
@@ -117,9 +128,7 @@ export function createApp({ log = logger, reporter = errorReporter } = {}) {
       error: status >= 500 && status !== 501 ? 'Internal server error' : error.message,
       ...(error.details ? { details: error.details } : {}),
     });
-  });
-
-  return app;
+  };
 }
 
 export default createApp();
