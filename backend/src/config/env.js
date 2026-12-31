@@ -9,6 +9,9 @@ dotenv.config();
 const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    // Structured logging and optional error-monitoring webhook (LM-289).
+    LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
+    ERROR_REPORTING_WEBHOOK: z.string().url().optional(),
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     // Bind interface (LM-287): loopback by default so the API is only reachable
     // through the reverse proxy; set 0.0.0.0 only when nothing proxies it.

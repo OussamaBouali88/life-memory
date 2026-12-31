@@ -33,6 +33,8 @@ npm run start      # production backend
 
 Backend health check: `GET http://localhost:4000/api/health`
 
+Structured JSON logging (`LOG_LEVEL`) and optional 5xx error reporting (`ERROR_REPORTING_WEBHOOK`) are enabled on every response with an `X-Request-Id` header; see [docs/logging.md](./docs/logging.md).
+
 Production deployment (managed PostgreSQL + pgvector, production env templates, frontend build and reverse-proxy requirements) is documented in [docs/deployment.md](./docs/deployment.md), with HTTPS/TLS setup in [docs/https.md](./docs/https.md).
 
 ## Environment strategy (LM-214)
