@@ -14,9 +14,10 @@ process.env.MAIL_TRANSPORT = 'console';
 process.env.DEV_MAIL_LINKS = 'false';
 process.env.DATABASE_URL = '';
 
+const bcrypt = (await import('bcryptjs')).default;
 const { db } = await import('../src/db/store.js');
-const { signAccessToken } = await import('../src/lib/tokens.js');
 const { buildStoragePath, writeMediaFile } = await import('../src/lib/media-storage.js');
+const { deleteAccount } = await import('../src/services/auth.service.js');
 const { deleteAllUserEmbeddings } = await import('../src/services/embedding.service.js');
 const { default: app } = await import('../src/app.js');
 
@@ -36,7 +37,7 @@ async function request(path, { method = 'GET', body, token } = {}) {
   });
   let data = null;
   try { data = await res.json(); } catch { /* empty body */ }
-  return { status: res.status, data };
+  return { status: res.status, data, setCookie: res.headers.get('set-cookie') };
 }
 
 async function createAccount(label) {
@@ -48,7 +49,25 @@ async function createAccount(label) {
   assert.equal(registered.status, 201);
   const user = await db.findUserByEmail(email);
   const token = registered.data.tokens.accessToken;
-  return { user, token, password };
+  const refreshToken = /lm_refresh_token=([^;]+)/.exec(registered.setCookie ?? '')?.[1];
+  assert.ok(refreshToken, 'registration should set the refresh cookie');
+  return { user, token, refreshToken, password };
+}
+
+async function createStoredUser(label) {
+  const timestamp = new Date().toISOString();
+  return db.createUser({
+    id: randomUUID(),
+    email: `lm279-${label}-${randomUUID().slice(0, 8)}@example.com`,
+    passwordHash: await bcrypt.hash('StrongPass123!', 4),
+    displayName: label,
+    emailVerified: false,
+    aiTrainingConsent: false,
+    aiTrainingConsentAt: null,
+    tokenVersion: 0,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
 }
 
 test('deleting an account purges every owned row and private media file', async () => {
@@ -56,7 +75,7 @@ test('deleting an account purges every owned row and private media file', async 
   const bob = await createAccount('bob');
 
   const category = (await request('/categories', {
-    method: 'POST', token: alice.token, body: { name: 'Travel' },
+    method: 'POST', token: alice.token, body: { name: 'Hobbies' },
   })).data.category;
   const tag = (await request('/tags', {
     method: 'POST', token: alice.token, body: { name: 'Trips' },
@@ -93,6 +112,8 @@ test('deleting an account purges every owned row and private media file', async 
     method: 'POST', token: bob.token, body: { title: 'Bob keeps this' },
   });
 
+  assert.ok(await db.findLatestAuthTokenForUser(alice.user.id, 'verify_email'));
+
   const deleted = await request('/auth/me', {
     method: 'DELETE', token: alice.token, body: { password: alice.password },
   });
@@ -106,18 +127,65 @@ test('deleting an account purges every owned row and private media file', async 
   assert.deepEqual(await db.listMediaByUser(alice.user.id), []);
   assert.deepEqual(await db.listConversationsByUser(alice.user.id), []);
   assert.equal(await db.listMessagesForConversation(conversation.id, alice.user.id), null);
+  assert.equal(await db.findLatestAuthTokenForUser(alice.user.id, 'verify_email'), null);
 
   // Refresh tokens and one-time tokens are gone, and the old JWT is rejected.
   const refreshRes = await request('/auth/refresh', {
-    method: 'POST', body: { refreshToken: 'does-not-matter' },
+    method: 'POST', body: { refreshToken: alice.refreshToken },
   });
-  assert.notEqual(refreshRes.status, 200);
+  assert.equal(refreshRes.status, 401);
+  assert.equal(refreshRes.data.details?.code, 'INVALID_REFRESH_TOKEN');
   assert.equal((await request('/auth/me', { token: alice.token })).status, 401);
 
   // Private media directory for Alice is removed; Bob is untouched.
   await assert.rejects(access(join(mediaRoot, alice.user.id)));
   assert.ok(await db.findUserById(bob.user.id));
   assert.equal((await db.listMemoriesByUser(bob.user.id)).length, 1);
+});
+
+test('deleteAccount purges embeddings, then rows, then media', async () => {
+  const user = await createStoredUser('order');
+  const calls = [];
+  const result = await deleteAccount(
+    { id: user.id },
+    { password: 'StrongPass123!' },
+    {
+      deleteEmbeddings: async (id) => { calls.push(['embeddings', id]); return { deleted: 0 }; },
+      deleteUser: async (id) => { calls.push(['user', id]); return true; },
+      discardMedia: async (id) => { calls.push(['media', id]); },
+    },
+  );
+  assert.deepEqual(result, { deleted: true });
+  assert.deepEqual(calls, [
+    ['embeddings', user.id],
+    ['user', user.id],
+    ['media', user.id],
+  ]);
+});
+
+test('deleteAccount fails closed when the embedding purge throws', async () => {
+  const user = await createStoredUser('fail');
+  let deleteUserCalled = false;
+  let discardMediaCalled = false;
+  await assert.rejects(
+    deleteAccount(
+      { id: user.id },
+      { password: 'StrongPass123!' },
+      {
+        deleteEmbeddings: async () => { throw Object.assign(new Error('boom'), { code: 'ETIMEDOUT' }); },
+        deleteUser: async () => { deleteUserCalled = true; },
+        discardMedia: async () => { discardMediaCalled = true; },
+      },
+    ),
+    (error) => {
+      assert.equal(error.status, 503);
+      assert.equal(error.details?.code, 'EMBEDDING_PURGE_FAILED');
+      return true;
+    },
+  );
+  assert.equal(deleteUserCalled, false);
+  assert.equal(discardMediaCalled, false);
+  assert.ok(await db.findUserById(user.id));
 });
 
 test('deleteAllUserEmbeddings scopes the SQL purge to the owner', async () => {
