@@ -1,16 +1,17 @@
-import { NotebookPen } from 'lucide-react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { AssistantPage } from './pages/AssistantPage.jsx';
 import { CategoriesPage } from './pages/CategoriesPage.jsx';
-import { ComingSoonPage } from './pages/ComingSoonPage.jsx';
+import { CreateMemoryPage } from './pages/CreateMemoryPage.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { ExplorePage } from './pages/ExplorePage.jsx';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage.jsx';
 import { LandingPage } from './pages/LandingPage.jsx';
 import { LoginPage } from './pages/LoginPage.jsx';
+import { MemoriesPage } from './pages/MemoriesPage.jsx';
+import { MemoryDetailsPage } from './pages/MemoryDetailsPage.jsx';
 import { ProfilePage } from './pages/ProfilePage.jsx';
 import { RegisterPage } from './pages/RegisterPage.jsx';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.jsx';
@@ -41,25 +42,9 @@ export default function App() {
             }
           >
             <Route path="dashboard" element={<DashboardPage />} />
-            <Route
-              path="memories"
-              element={
-                <ComingSoonPage
-                  title="My Memories"
-                  description="Every moment you have saved, in one browsable library."
-                  Icon={NotebookPen}
-                  actions={[
-                    { to: '/categories', label: 'Manage categories' },
-                    { to: '/tags', label: 'Manage tags' },
-                  ]}
-                  items={[
-                    'Grid and list views with photo thumbnails',
-                    'Categories, tags and favourites to keep things tidy',
-                    'Filters for date, place, category and media type',
-                  ]}
-                />
-              }
-            />
+            <Route path="memories" element={<MemoriesPage />} />
+            <Route path="memories/new" element={<CreateMemoryPage />} />
+            <Route path="memories/:id" element={<MemoryDetailsPage />} />
             <Route path="timeline" element={<TimelinePage />} />
             <Route path="assistant" element={<AssistantPage />} />
             <Route path="explore" element={<ExplorePage />} />

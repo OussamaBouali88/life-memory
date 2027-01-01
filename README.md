@@ -327,7 +327,9 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories` | ✅ | Navigation placeholder for a later sprint |
+| `/memories` | ✅ | Browse, search, filter, sort, delete and favorite memories (LM-244, LM-246) |
+| `/memories/new` | ✅ | Create a memory with private media uploads (LM-242) |
+| `/memories/:id` | ✅ | Memory details, inline edit, media gallery and delete (LM-243, LM-246) |
 | `/timeline` | ✅ | Day/week/month/year timeline with period navigation, date/year jumps and On This Day panel (LM-250..LM-253) |
 | `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
 | `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |

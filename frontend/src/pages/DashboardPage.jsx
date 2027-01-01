@@ -4,16 +4,20 @@ import {
   MailWarning,
   MapPin,
   NotebookPen,
+  Plus,
   UserRound,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FavoriteButton } from '../components/FavoriteButton.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../lib/api.js';
+import { fetchAllPages } from '../lib/memories.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
+const memoryDateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 
 function greeting() {
   const hour = new Date().getHours();
@@ -31,10 +35,10 @@ export function DashboardPage() {
   useEffect(() => {
     let active = true;
 
-    api
-      .get('/api/memories')
-      .then(({ data }) => {
-        if (active) setMemories(data.memories ?? []);
+    const get = (path, config) => api.get(path, config);
+    fetchAllPages(get, '/api/memories', 'memories')
+      .then((items) => {
+        if (active) setMemories(items);
       })
       .catch(() => {
         if (active) setMemories([]);
@@ -181,13 +185,22 @@ export function DashboardPage() {
             Your account is ready. Profile management, secure sessions and the memory API are live —
             so the next chapter can start right away.
           </p>
-          <Link
-            to="/settings"
-            className="mt-6 inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100"
-          >
-            <UserRound className="size-4" aria-hidden="true" />
-            Manage your profile
-          </Link>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              to="/memories/new"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-slate-100"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Create a memory
+            </Link>
+            <Link
+              to="/settings"
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-semibold text-white ring-1 ring-white/20 transition-colors hover:bg-white/20"
+            >
+              <UserRound className="size-4" aria-hidden="true" />
+              Manage your profile
+            </Link>
+          </div>
         </div>
       </section>
 
@@ -217,9 +230,12 @@ export function DashboardPage() {
               The latest moments you have saved.
             </p>
           </div>
-          <span className="rounded-full bg-surface-100 px-3 py-1 text-xs font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-            {memoryCount} total
-          </span>
+          <Link
+            to="/memories"
+            className="rounded-full bg-surface-100 px-3 py-1 text-xs font-semibold text-slate-600 hover:text-brand-600 dark:bg-white/10 dark:text-slate-300 dark:hover:text-brand-300"
+          >
+            View all
+          </Link>
         </div>
 
         {memories === null ? (
@@ -233,9 +249,15 @@ export function DashboardPage() {
               No memories yet
             </p>
             <p className="mt-1 max-w-sm text-sm text-slate-500 dark:text-slate-400">
-              Your memories will appear here as soon as the capture screen ships. The API that
-              stores them is already live.
+              Capture your first moment and it will show up right here.
             </p>
+            <Link
+              to="/memories/new"
+              className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-brand-600 px-4 text-sm font-semibold text-white hover:bg-brand-700"
+            >
+              <Plus className="size-4" aria-hidden="true" />
+              Create your first memory
+            </Link>
           </div>
         ) : (
           <ul className="mt-4 divide-y divide-slate-200 dark:divide-white/10">
@@ -244,15 +266,18 @@ export function DashboardPage() {
                 <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600 dark:bg-accent-500/15 dark:text-accent-300">
                   <Heart className="size-4" aria-hidden="true" />
                 </span>
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to={`/memories/${memory.id}`}
+                    className="block truncate text-sm font-semibold text-slate-900 hover:text-brand-600 dark:text-white dark:hover:text-brand-300"
+                  >
                     {memory.title}
-                  </p>
+                  </Link>
                   <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                     {memory.date && (
                       <span className="inline-flex items-center gap-1">
                         <CalendarDays className="size-3.5" aria-hidden="true" />
-                        {dateFormatter.format(new Date(memory.date))}
+                        {memoryDateFormatter.format(new Date(memory.date))}
                       </span>
                     )}
                     {memory.location && (
@@ -263,6 +288,14 @@ export function DashboardPage() {
                     )}
                   </p>
                 </div>
+                <FavoriteButton
+                  memory={memory}
+                  onChange={(updated) =>
+                    setMemories((current) =>
+                      current.map((item) => (item.id === updated.id ? updated : item)),
+                    )
+                  }
+                />
               </li>
             ))}
           </ul>
