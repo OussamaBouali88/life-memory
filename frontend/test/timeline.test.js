@@ -158,6 +158,21 @@ test('formatMonthDay, formatYearsAgo and formatMemoryMoment format UTC labels', 
   assert.equal(formatMemoryMoment('not-a-date'), '');
 });
 
+test('formatMemoryMoment keeps the UTC day in negative-offset timezones', async () => {
+  const original = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const fresh = await import(`../src/lib/timeline.js?tz=${Date.now()}`);
+    const local = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
+    // Prove the process timezone is active: local time would show the previous day.
+    assert.equal(local.format(new Date('2025-08-12T00:00:00.000Z')), 'Aug 11, 2025');
+    assert.equal(fresh.formatMemoryMoment('2025-08-12T00:00:00.000Z'), 'Aug 12, 2025');
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
+
 test('resolveTimelineParams reads valid URL params and falls back safely', () => {
   const today = '2026-03-05';
 
