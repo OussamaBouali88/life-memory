@@ -29,7 +29,7 @@ bodies, query strings and path params never choose the owner.
 | `GET/POST /api/tags`, `PATCH/DELETE /api/tags/:id` | `requireAuth` | `...ByUser` / `...ForUser(id, userId)` | `paginationSchema`, `tagSchema`, `updateTagSchema`, `idParamSchema` |
 | `GET /api/favorites`; `PUT/DELETE /api/favorites/:memoryId` | `requireAuth` | `setMemoryFavorite(id, userId, ...)` | `paginationSchema`, `memoryIdParamSchema` |
 | `GET /api/search` | `requireAuth` | candidates from `listMemoriesByUser`; labels owner-scoped | `searchQuerySchema` (query) |
-| `GET /api/timeline` | `requireAuth` | `listMemoriesByUser(user.id)` re-checked per row | `timelineQuerySchema` (query: calendar `date`) |
+| `GET /api/timeline` | `requireAuth` | `listMemoriesByUser(user.id)` re-checked per row | `timelineQuerySchema` (query: `view`, calendar `date`) |
 | `GET /api/statistics` | `requireAuth` | `...ByUser(user.id)` aggregates | no input |
 | `GET/PUT /api/privacy/ai` | `requireAuth` | `req.user.id` only | `aiPrivacyUpdateSchema` (strict) |
 | `GET/POST /api/conversations`, `GET/POST /api/conversations/:id/messages` | `requireAuth` | `...ForUser` / `...ForConversation(id, userId)` inside serialized writes | `createConversationSchema`, `sendMessageSchema`, `idParamSchema` |

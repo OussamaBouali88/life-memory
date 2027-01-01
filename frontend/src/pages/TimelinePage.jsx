@@ -1,3 +1,4 @@
+import { TIMELINE_VIEW_OPTIONS } from '@life-memory/shared';
 import { CalendarDays, ChevronLeft, ChevronRight, Heart, MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -6,27 +7,32 @@ import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
 import { api, apiErrorMessage } from '../lib/api.js';
 import {
-  addCalendarDays,
-  formatDayLabel,
+  dayOfMonth,
+  formatBucketLabel,
   formatMemoryMoment,
+  formatPeriodLabel,
+  stepTimelinePeriod,
   todayCalendarDay,
 } from '../lib/timeline.js';
 
 /**
- * Timeline page (LM-250).
+ * Timeline page (LM-250, LM-251).
  *
- * Shows the signed-in user's memories one day at a time, with previous/next
- * day and Today navigation plus loading, error/retry and empty states. The
- * API is owner-scoped, so only the current user's memories can appear.
+ * Shows the signed-in user's memories in Day, Week, Month and Year views with
+ * period-aware previous/next and Today navigation, plus loading, error/retry
+ * and empty states. The API is owner-scoped, so only the current user's
+ * memories can appear.
  */
 export function TimelinePage() {
   const today = todayCalendarDay();
+  const [view, setView] = useState('day');
   const [date, setDate] = useState(today);
+  const [anchorDay, setAnchorDay] = useState(() => dayOfMonth(today));
   const [reloadKey, setReloadKey] = useState(0);
 
   // Responses are tagged with the request they belong to, so the previous
-  // day's memories never flash while the next day is loading.
-  const timelineKey = `${date}:${reloadKey}`;
+  // period's memories never flash while the next period is loading.
+  const timelineKey = `${view}:${date}:${reloadKey}`;
   const [timelineState, setTimelineState] = useState({
     key: '',
     data: null,
@@ -40,7 +46,7 @@ export function TimelinePage() {
     setTimelineState((current) => ({ ...current, key, loading: true, error: '' }));
 
     api
-      .get('/api/timeline', { params: { date } })
+      .get('/api/timeline', { params: { view, date } })
       .then(({ data: payload }) => {
         if (active) setTimelineState({ key, data: payload, loading: false, error: '' });
       })
@@ -58,32 +64,46 @@ export function TimelinePage() {
     return () => {
       active = false;
     };
-  }, [timelineKey, date]);
+  }, [timelineKey, view, date]);
 
   const timelineLoading = timelineState.key !== timelineKey || timelineState.loading;
   const timeline = timelineLoading ? null : timelineState.data;
   const timelineError = timelineLoading ? '' : timelineState.error;
 
-  function stepDay(amount) {
-    setDate((current) => addCalendarDays(current, amount));
+  function changeView(nextView) {
+    if (nextView === view) return;
+    setView(nextView);
+    if (nextView === 'day' || nextView === 'week') {
+      setAnchorDay(dayOfMonth(date));
+    }
+  }
+
+  function stepPeriod(amount) {
+    const next = stepTimelinePeriod(view, date, amount, anchorDay);
+    setDate(next.date);
+    setAnchorDay(next.anchorDay);
   }
 
   function goToToday() {
     setDate(today);
+    setAnchorDay(dayOfMonth(today));
   }
 
   function retry() {
     setReloadKey((key) => key + 1);
   }
 
-  const dayLabel = formatDayLabel(date, today);
+  const periodLabel = formatPeriodLabel(view, date, today);
+  const emptyScope = view === 'day' ? 'on this day' : `in this ${view}`;
   const total = timeline?.total ?? 0;
-  const memories = timeline?.buckets?.[0]?.memories ?? [];
+  const buckets = (timeline?.buckets ?? []).filter(
+    (bucket) => bucket.count > 0 && bucket.memories.length > 0,
+  );
 
   let summary = '';
   if (timelineLoading) summary = 'Loading your memories…';
   else if (!timelineError && timeline) {
-    summary = `${total} ${total === 1 ? 'memory' : 'memories'} on this day`;
+    summary = `${total} ${total === 1 ? 'memory' : 'memories'} ${emptyScope}`;
   }
 
   return (
@@ -94,20 +114,47 @@ export function TimelinePage() {
           Walk through your memories
         </h1>
         <p className="mt-2 text-slate-500 dark:text-slate-400">
-          Look back at your memories day by day — only your own moments, in one calm place.
+          Look back day by day, week by week, month by month or year by year — only from your own
+          memories.
         </p>
       </header>
 
       <Card className="p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="Timeline view">
+          <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+            View
+          </span>
+          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-100 p-1 dark:bg-white/10">
+            {TIMELINE_VIEW_OPTIONS.map((option) => {
+              const active = view === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => changeView(option.value)}
+                  className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
+                    active
+                      ? 'bg-surface-0 text-brand-700 shadow-sm dark:bg-brand-500/25 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-3 border-t border-slate-200/70 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="secondary"
               size="icon"
-              aria-label="Previous day"
-              title="Previous day"
-              onClick={() => stepDay(-1)}
+              aria-label={`Previous ${view}`}
+              title={`Previous ${view}`}
+              onClick={() => stepPeriod(-1)}
             >
               <ChevronLeft className="size-5" aria-hidden="true" />
             </Button>
@@ -115,15 +162,15 @@ export function TimelinePage() {
               aria-live="polite"
               className="min-w-0 flex-1 text-center text-base font-semibold text-slate-900 sm:min-w-64 sm:flex-none sm:text-lg dark:text-white"
             >
-              {dayLabel}
+              {periodLabel}
             </h2>
             <Button
               type="button"
               variant="secondary"
               size="icon"
-              aria-label="Next day"
-              title="Next day"
-              onClick={() => stepDay(1)}
+              aria-label={`Next ${view}`}
+              title={`Next ${view}`}
+              onClick={() => stepPeriod(1)}
             >
               <ChevronRight className="size-5" aria-hidden="true" />
             </Button>
@@ -162,16 +209,16 @@ export function TimelinePage() {
             Try again
           </Button>
         </Alert>
-      ) : memories.length === 0 ? (
+      ) : buckets.length === 0 ? (
         <Card className="p-8 text-center">
           <span className="mx-auto flex size-12 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
             <CalendarDays className="size-6" aria-hidden="true" />
           </span>
           <h3 className="mt-4 text-lg font-semibold text-slate-900 dark:text-white">
-            No memories on this day
+            No memories {emptyScope}
           </h3>
           <p className="mx-auto mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">
-            Nothing was saved on this day yet. Step to another day or come back later.
+            Nothing was saved {emptyScope} yet. Step to another {view} or switch views above.
           </p>
           <Link
             to="/dashboard"
@@ -180,8 +227,27 @@ export function TimelinePage() {
             Back to your dashboard
           </Link>
         </Card>
+      ) : view === 'day' ? (
+        <MemoryList memories={buckets[0].memories} />
       ) : (
-        <MemoryList memories={memories} />
+        <div className="space-y-5">
+          {buckets.map((bucket) => (
+            <section key={bucket.key} aria-labelledby={`timeline-bucket-${bucket.key}`}>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h3
+                  id={`timeline-bucket-${bucket.key}`}
+                  className="text-sm font-semibold text-slate-700 dark:text-slate-200"
+                >
+                  {formatBucketLabel(view, bucket)}
+                </h3>
+                <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  {bucket.count} {bucket.count === 1 ? 'memory' : 'memories'}
+                </span>
+              </div>
+              <MemoryList memories={bucket.memories} />
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

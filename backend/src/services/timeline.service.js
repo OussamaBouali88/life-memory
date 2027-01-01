@@ -1,9 +1,16 @@
 import { db } from '../db/store.js';
-import { memoryCalendarDay, todayCalendarDay } from '../lib/calendar-day.js';
+import {
+  endOfMonth,
+  endOfWeek,
+  listCalendarDays,
+  memoryCalendarDay,
+  startOfWeek,
+  todayCalendarDay,
+} from '../lib/calendar-day.js';
 import { HttpError } from '../lib/http-error.js';
 
 /**
- * Chronological day timeline (LM-250).
+ * Chronological timeline (LM-250, LM-251).
  *
  * Every query starts from db.listMemoriesByUser(user.id) and re-checks the
  * owner on each row, so a foreign or stale row can never appear in another
@@ -21,7 +28,7 @@ function timestampOf(value) {
   return Number.isNaN(time) ? 0 : time;
 }
 
-/** Newest memory first within the day; ties break deterministically by id. */
+/** Newest memory first within a bucket; ties break deterministically by id. */
 function compareMemories(a, b) {
   const byMoment = timestampOf(b.date ?? b.createdAt) - timestampOf(a.date ?? a.createdAt);
   if (byMoment !== 0) return byMoment;
@@ -47,32 +54,87 @@ function toTimelineMemory(memory) {
   };
 }
 
+/** The period covered by a view and the anchor day it contains. */
+function periodFor(view, anchorDay) {
+  switch (view) {
+    case 'day':
+      return { start: anchorDay, end: anchorDay };
+    case 'week':
+      return { start: startOfWeek(anchorDay), end: endOfWeek(anchorDay) };
+    case 'month':
+      return { start: `${anchorDay.slice(0, 7)}-01`, end: endOfMonth(anchorDay) };
+    case 'year':
+      return { start: `${anchorDay.slice(0, 4)}-01-01`, end: `${anchorDay.slice(0, 4)}-12-31` };
+    default:
+      throw new HttpError(400, 'Invalid timeline view');
+  }
+}
+
 /**
- * GET /api/timeline — memories saved on the requested UTC calendar day.
- * `date` anchors the day and defaults to today (UTC).
+ * Buckets inside a period: one day for the day view, each day for week/month
+ * views, and each month for the year view. Empty buckets are kept so the
+ * client can draw the full period (week strip, month grid, year overview).
  */
-export async function getTimeline(user, { date } = {}, { now = new Date() } = {}) {
+function bucketDescriptors(view, period) {
+  if (view === 'day') {
+    return [{ key: period.start, start: period.start, end: period.start }];
+  }
+
+  if (view === 'week' || view === 'month') {
+    return listCalendarDays(period.start, period.end).map((day) => ({
+      key: day,
+      start: day,
+      end: day,
+    }));
+  }
+
+  const year = period.start.slice(0, 4);
+  return Array.from({ length: 12 }, (_, index) => {
+    const month = String(index + 1).padStart(2, '0');
+    const start = `${year}-${month}-01`;
+    return { key: `${year}-${month}`, start, end: endOfMonth(start) };
+  });
+}
+
+function bucketKeyFor(view, day) {
+  return view === 'year' ? day.slice(0, 7) : day;
+}
+
+/**
+ * GET /api/timeline — memories grouped into the requested period.
+ * `date` anchors the period and defaults to today (UTC).
+ */
+export async function getTimeline(user, { view = 'day', date } = {}, { now = new Date() } = {}) {
   assertUser(user);
 
   const anchorDate = date ?? todayCalendarDay(now);
-  const memories = (await db.listMemoriesByUser(user.id)).filter(
-    (memory) => memory && memory.userId === user.id && memoryCalendarDay(memory) === anchorDate,
-  );
-  memories.sort(compareMemories);
-  const items = memories.map(toTimelineMemory);
+  const period = periodFor(view, anchorDate);
+  const buckets = bucketDescriptors(view, period).map((descriptor) => ({
+    ...descriptor,
+    count: 0,
+    memories: [],
+  }));
+  const byKey = new Map(buckets.map((bucket) => [bucket.key, bucket]));
 
-  return {
-    date: anchorDate,
-    period: { start: anchorDate, end: anchorDate },
-    buckets: [
-      {
-        key: anchorDate,
-        start: anchorDate,
-        end: anchorDate,
-        count: items.length,
-        memories: items,
-      },
-    ],
-    total: items.length,
-  };
+  const memories = (await db.listMemoriesByUser(user.id)).filter(
+    (memory) => memory && memory.userId === user.id,
+  );
+
+  for (const memory of memories) {
+    const day = memoryCalendarDay(memory);
+    if (!day || day < period.start || day > period.end) continue;
+    const bucket = byKey.get(bucketKeyFor(view, day));
+    if (!bucket) continue;
+    bucket.memories.push(memory);
+    bucket.count += 1;
+  }
+
+  let total = 0;
+  for (const bucket of buckets) {
+    bucket.memories.sort(compareMemories);
+    bucket.memories = bucket.memories.map(toTimelineMemory);
+    total += bucket.count;
+  }
+
+  return { view, date: anchorDate, period, buckets, total };
 }

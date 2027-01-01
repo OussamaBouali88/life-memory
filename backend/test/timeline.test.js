@@ -98,8 +98,9 @@ test('day view returns only the selected day, newest first, with createdAt fallb
     date: '2025-03-05T10:00:00.000Z',
   });
 
-  const response = await request('/timeline?date=2025-03-05', { token });
+  const response = await request('/timeline?view=day&date=2025-03-05', { token });
   assert.equal(response.status, 200);
+  assert.equal(response.body.view, 'day');
   assert.equal(response.body.date, '2025-03-05');
   assert.deepEqual(response.body.period, { start: '2025-03-05', end: '2025-03-05' });
   assert.equal(response.body.total, 3);
@@ -114,41 +115,186 @@ test('day view returns only the selected day, newest first, with createdAt fallb
   assert.equal('secret' in bucket.memories[0], false);
   assert.equal(bucket.memories[0].userId, alice.id);
 
-  const empty = await request('/timeline?date=2025-03-07', { token });
+  const empty = await request('/timeline?view=day&date=2025-03-07', { token });
   assert.equal(empty.status, 200);
+  assert.equal(empty.body.view, 'day');
   assert.equal(empty.body.total, 0);
   assert.equal(empty.body.buckets.length, 1);
   assert.deepEqual(empty.body.buckets[0].memories, []);
 });
 
-test('default date resolves to the server UTC today (injected clock)', async () => {
+test('week view uses Monday-to-Sunday buckets and excludes neighbouring weeks', async () => {
+  const alice = await makeUser('timeline-week');
+  const token = signAccessToken(alice);
+
+  await seedMemory(alice.id, { title: 'Previous Sunday', date: '2025-03-02T00:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Monday', date: '2025-03-03T09:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Wednesday later', date: '2025-03-05T16:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Wednesday morning', date: '2025-03-05T08:00:00.000Z' });
+  await seedMemory(alice.id, {
+    title: 'Thursday saved',
+    date: null,
+    createdAt: '2025-03-06T12:00:00.000Z',
+  });
+  await seedMemory(alice.id, { title: 'Sunday night', date: '2025-03-09T23:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Next Monday', date: '2025-03-10T00:00:00.000Z' });
+
+  const response = await request('/timeline?view=week&date=2025-03-05', { token });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.view, 'week');
+  assert.deepEqual(response.body.period, { start: '2025-03-03', end: '2025-03-09' });
+  assert.equal(response.body.buckets.length, 7);
+  assert.deepEqual(
+    response.body.buckets.map((bucket) => bucket.key),
+    [
+      '2025-03-03',
+      '2025-03-04',
+      '2025-03-05',
+      '2025-03-06',
+      '2025-03-07',
+      '2025-03-08',
+      '2025-03-09',
+    ],
+  );
+  const byKey = new Map(response.body.buckets.map((bucket) => [bucket.key, bucket]));
+  assert.deepEqual(titles(byKey.get('2025-03-03')), ['Monday']);
+  assert.deepEqual(titles(byKey.get('2025-03-05')), ['Wednesday later', 'Wednesday morning']);
+  assert.deepEqual(titles(byKey.get('2025-03-06')), ['Thursday saved']);
+  assert.deepEqual(titles(byKey.get('2025-03-09')), ['Sunday night']);
+  assert.equal(byKey.get('2025-03-04').count, 0);
+  assert.equal(response.body.total, 5);
+});
+
+test('week view crosses month and year boundaries', async () => {
+  const alice = await makeUser('timeline-week-year');
+  const token = signAccessToken(alice);
+
+  await seedMemory(alice.id, { title: 'Monday 30th', date: '2024-12-30T10:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'New Year Eve', date: '2024-12-31T10:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'First sunrise', date: '2025-01-01T07:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Sunday 5th', date: '2025-01-05T20:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Following Monday', date: '2025-01-06T00:00:00.000Z' });
+
+  const response = await request('/timeline?view=week&date=2024-12-31', { token });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.period, { start: '2024-12-30', end: '2025-01-05' });
+  assert.equal(response.body.total, 4);
+  assert.equal(response.body.buckets.length, 7);
+  assert.deepEqual(
+    response.body.buckets.map((bucket) => bucket.key),
+    [
+      '2024-12-30',
+      '2024-12-31',
+      '2025-01-01',
+      '2025-01-02',
+      '2025-01-03',
+      '2025-01-04',
+      '2025-01-05',
+    ],
+  );
+});
+
+test('month view buckets every day, including leap-day February', async () => {
+  const alice = await makeUser('timeline-month');
+  const token = signAccessToken(alice);
+
+  await seedMemory(alice.id, { title: 'January tail', date: '2024-01-31T00:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Leap day', date: '2024-02-29T12:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'March start', date: '2024-03-01T00:00:00.000Z' });
+
+  const leap = await request('/timeline?view=month&date=2024-02-15', { token });
+  assert.equal(leap.status, 200);
+  assert.equal(leap.body.view, 'month');
+  assert.deepEqual(leap.body.period, { start: '2024-02-01', end: '2024-02-29' });
+  assert.equal(leap.body.buckets.length, 29);
+  assert.equal(leap.body.buckets[0].key, '2024-02-01');
+  assert.equal(leap.body.buckets.at(-1).key, '2024-02-29');
+  assert.equal(leap.body.total, 1);
+  assert.deepEqual(titles(leap.body.buckets.at(-1)), ['Leap day']);
+
+  const nonLeap = await request('/timeline?view=month&date=2025-02-10', { token });
+  assert.equal(nonLeap.status, 200);
+  assert.deepEqual(nonLeap.body.period, { start: '2025-02-01', end: '2025-02-28' });
+  assert.equal(nonLeap.body.buckets.length, 28);
+  assert.equal(nonLeap.body.total, 0);
+});
+
+test('year view returns twelve month buckets and separates years cleanly', async () => {
+  const alice = await makeUser('timeline-year');
+  const bob = await makeUser('timeline-year-other');
+  const token = signAccessToken(alice);
+
+  await seedMemory(alice.id, { title: 'Last year', date: '2024-12-31T23:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'New Year', date: '2025-01-01T08:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Saved in March', createdAt: '2025-03-15T10:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Year end', date: '2025-12-31T18:00:00.000Z' });
+  await seedMemory(bob.id, { title: 'Other account', date: '2025-06-01T00:00:00.000Z' });
+
+  const response = await request('/timeline?view=year&date=2025-06-15', { token });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.view, 'year');
+  assert.deepEqual(response.body.period, { start: '2025-01-01', end: '2025-12-31' });
+  assert.equal(response.body.buckets.length, 12);
+  assert.deepEqual(
+    response.body.buckets.map((bucket) => bucket.key),
+    [
+      '2025-01',
+      '2025-02',
+      '2025-03',
+      '2025-04',
+      '2025-05',
+      '2025-06',
+      '2025-07',
+      '2025-08',
+      '2025-09',
+      '2025-10',
+      '2025-11',
+      '2025-12',
+    ],
+  );
+  const byKey = new Map(response.body.buckets.map((bucket) => [bucket.key, bucket]));
+  assert.equal(byKey.get('2025-02').end, '2025-02-28');
+  assert.deepEqual(titles(byKey.get('2025-01')), ['New Year']);
+  assert.deepEqual(titles(byKey.get('2025-03')), ['Saved in March']);
+  assert.deepEqual(titles(byKey.get('2025-12')), ['Year end']);
+  assert.equal(response.body.total, 3);
+});
+
+test('default view and date resolve to day and server UTC today (injected clock)', async () => {
   const alice = await makeUser('timeline-default-date');
   const { getTimeline } = await import('../src/services/timeline.service.js');
   const now = new Date('2026-03-05T15:30:00.000Z');
 
   const timeline = await getTimeline(alice, {}, { now });
+  assert.equal(timeline.view, 'day');
   assert.equal(timeline.date, '2026-03-05');
   assert.deepEqual(timeline.period, { start: '2026-03-05', end: '2026-03-05' });
 
   const token = signAccessToken(alice);
   const httpTimeline = await request('/timeline', { token });
   assert.equal(httpTimeline.status, 200);
+  assert.equal(httpTimeline.body.view, 'day');
   assert.match(httpTimeline.body.date, /^\d{4}-\d{2}-\d{2}$/);
 });
 
-test('timeline endpoint requires auth and validates the calendar date', async () => {
+test('timeline endpoint requires auth and validates view and calendar dates', async () => {
   const alice = await makeUser('timeline-validation');
   const token = signAccessToken(alice);
 
-  for (const path of ['/timeline', '/timeline?date=2025-03-05']) {
+  for (const path of ['/timeline', '/timeline?view=week']) {
     const response = await request(path);
     assert.equal(response.status, 401, path);
     assert.deepEqual(response.body, { error: 'Authentication required' });
   }
 
+  const badView = await request('/timeline?view=decade', { token });
+  assert.equal(badView.status, 400);
+  assert.equal(badView.body.error, 'Validation failed');
+  assert.equal(badView.body.issues[0].field, 'view');
+
   for (const badDate of ['2026-02-30', '2026-13-01', '2025-1-1', 'today', '']) {
     const timelineResponse = await request(
-      `/timeline?date=${encodeURIComponent(badDate)}`,
+      `/timeline?view=day&date=${encodeURIComponent(badDate)}`,
       { token },
     );
     assert.equal(timelineResponse.status, 400, `timeline date=${badDate}`);

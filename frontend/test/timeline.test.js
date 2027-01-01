@@ -2,9 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   addCalendarDays,
-  formatDayLabel,
+  dayOfMonth,
+  formatBucketLabel,
   formatMemoryMoment,
+  formatPeriodLabel,
   isCalendarDay,
+  shiftTimelineDate,
+  stepTimelinePeriod,
   todayCalendarDay,
 } from '../src/lib/timeline.js';
 
@@ -22,6 +26,10 @@ test('calendar day helpers use UTC and reject impossible dates', () => {
   assert.equal(isCalendarDay(''), false);
   assert.equal(isCalendarDay(null), false);
   assert.equal(isCalendarDay(undefined), false);
+
+  assert.equal(dayOfMonth('2025-01-31'), 31);
+  assert.equal(dayOfMonth('2024-02-29'), 29);
+  assert.equal(dayOfMonth('bad'), 1);
 });
 
 test('addCalendarDays crosses month, year and leap-day boundaries', () => {
@@ -37,22 +45,97 @@ test('addCalendarDays crosses month, year and leap-day boundaries', () => {
   assert.equal(addCalendarDays('2025-03-05', 1.5), '2025-03-05');
 });
 
-test('formatDayLabel describes the day with relative labels', () => {
+test('shiftTimelineDate moves by one unit of the active view', () => {
+  assert.equal(shiftTimelineDate('day', '2025-03-05', 1), '2025-03-06');
+  assert.equal(shiftTimelineDate('day', '2025-03-05', -1), '2025-03-04');
+
+  assert.equal(shiftTimelineDate('week', '2025-03-05', 1), '2025-03-12');
+  assert.equal(shiftTimelineDate('week', '2024-12-31', 1), '2025-01-07');
+  assert.equal(shiftTimelineDate('week', '2025-01-01', -1), '2024-12-25');
+
+  assert.equal(shiftTimelineDate('month', '2025-01-31', 1), '2025-02-28');
+  assert.equal(shiftTimelineDate('month', '2024-01-31', 1), '2024-02-29');
+  assert.equal(shiftTimelineDate('month', '2025-03-31', -1), '2025-02-28');
+  assert.equal(shiftTimelineDate('month', '2024-03-31', -1), '2024-02-29');
+  assert.equal(shiftTimelineDate('month', '2025-12-15', 1), '2026-01-15');
+  assert.equal(shiftTimelineDate('month', '2025-01-15', -1), '2024-12-15');
+
+  assert.equal(shiftTimelineDate('year', '2025-06-15', 1), '2026-06-15');
+  assert.equal(shiftTimelineDate('year', '2025-06-15', -1), '2024-06-15');
+  assert.equal(shiftTimelineDate('year', '2024-02-29', 1), '2025-02-28');
+  assert.equal(shiftTimelineDate('year', '2024-02-29', -1), '2023-02-28');
+
+  assert.equal(shiftTimelineDate('decade', '2025-06-15', 1), '2025-06-15');
+});
+
+test('month and year stepping preserves the anchor day across shorter months', () => {
+  // Two-step month navigation from Jan 31 must land on Mar 31, not Mar 28.
+  let cursor = { date: '2025-01-31', anchorDay: dayOfMonth('2025-01-31') };
+  cursor = stepTimelinePeriod('month', cursor.date, 1, cursor.anchorDay);
+  assert.deepEqual(cursor, { date: '2025-02-28', anchorDay: 31 });
+  cursor = stepTimelinePeriod('month', cursor.date, 1, cursor.anchorDay);
+  assert.deepEqual(cursor, { date: '2025-03-31', anchorDay: 31 });
+
+  // Stepping back recovers Jan 31 from Feb 28 as well.
+  cursor = stepTimelinePeriod('month', '2025-03-31', -1, 31);
+  assert.deepEqual(cursor, { date: '2025-02-28', anchorDay: 31 });
+  cursor = stepTimelinePeriod('month', cursor.date, -1, cursor.anchorDay);
+  assert.deepEqual(cursor, { date: '2025-01-31', anchorDay: 31 });
+
+  // Day and week stepping reset the anchor to the day that was actually reached.
+  assert.deepEqual(stepTimelinePeriod('day', '2025-01-31', 1, 31), {
+    date: '2025-02-01',
+    anchorDay: 1,
+  });
+  assert.deepEqual(stepTimelinePeriod('week', '2025-01-31', 1, 31), {
+    date: '2025-02-07',
+    anchorDay: 7,
+  });
+
+  // Leap day survives year steps once the calendar reaches the next leap year.
+  let leap = { date: '2024-02-29', anchorDay: 29 };
+  leap = stepTimelinePeriod('year', leap.date, 1, leap.anchorDay);
+  assert.deepEqual(leap, { date: '2025-02-28', anchorDay: 29 });
+  leap = stepTimelinePeriod('year', leap.date, 3, leap.anchorDay);
+  assert.deepEqual(leap, { date: '2028-02-29', anchorDay: 29 });
+});
+
+test('formatPeriodLabel describes the anchored period', () => {
   assert.equal(
-    formatDayLabel('2026-03-05', '2026-03-05'),
+    formatPeriodLabel('day', '2026-03-05', '2026-03-05'),
     'Today · Thursday, March 5, 2026',
   );
   assert.equal(
-    formatDayLabel('2026-03-04', '2026-03-05'),
+    formatPeriodLabel('day', '2026-03-04', '2026-03-05'),
     'Yesterday · Wednesday, March 4, 2026',
   );
   assert.equal(
-    formatDayLabel('2026-03-06', '2026-03-05'),
+    formatPeriodLabel('day', '2026-03-06', '2026-03-05'),
     'Tomorrow · Friday, March 6, 2026',
   );
-  assert.equal(formatDayLabel('2025-03-05', '2026-03-05'), 'Wednesday, March 5, 2025');
-  assert.equal(formatDayLabel('2025-03-05', 'not-a-date'), 'Wednesday, March 5, 2025');
-  assert.equal(formatDayLabel('not-a-date', '2026-03-05'), '');
+  assert.equal(
+    formatPeriodLabel('day', '2025-03-05', '2026-03-05'),
+    'Wednesday, March 5, 2025',
+  );
+
+  // A week is anchored Monday to Sunday, whatever day of it is supplied.
+  assert.equal(formatPeriodLabel('week', '2025-03-05'), 'Mar 3 – 9, 2025');
+  assert.equal(formatPeriodLabel('week', '2025-03-09'), 'Mar 3 – 9, 2025');
+  assert.equal(formatPeriodLabel('week', '2025-03-31'), 'Mar 31 – Apr 6, 2025');
+  assert.equal(formatPeriodLabel('week', '2024-12-31'), 'Dec 30, 2024 – Jan 5, 2025');
+
+  assert.equal(formatPeriodLabel('month', '2025-03-05'), 'March 2025');
+  assert.equal(formatPeriodLabel('year', '2025-03-05'), '2025');
+  assert.equal(formatPeriodLabel('day', 'not-a-date', '2026-03-05'), '');
+  assert.equal(formatPeriodLabel('decade', '2025-03-05'), '');
+});
+
+test('formatBucketLabel labels non-empty timeline buckets', () => {
+  assert.equal(formatBucketLabel('week', { start: '2025-03-03' }), 'Mon, Mar 3');
+  assert.equal(formatBucketLabel('month', { start: '2025-03-05' }), 'Wed, Mar 5');
+  assert.equal(formatBucketLabel('year', { start: '2025-03-01' }), 'March');
+  assert.equal(formatBucketLabel('day', { start: '2025-03-05' }), 'Wednesday, March 5, 2025');
+  assert.equal(formatBucketLabel('month', null), '');
 });
 
 test('formatMemoryMoment formats UTC labels', () => {
