@@ -32,7 +32,13 @@ async function expectNoHorizontalOverflow(page) {
  */
 test('critical memory journeys render and work without console errors', async ({ page }, testInfo) => {
   const pageErrors = [];
+  const consoleMessages = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error' || message.type() === 'warning') {
+      consoleMessages.push(`${message.type()}: ${message.text()}`);
+    }
+  });
 
   const email = uniqueEmail('browser');
   const password = 'StrongPass123';
@@ -58,12 +64,21 @@ test('critical memory journeys render and work without console errors', async ({
   });
   expect(token).toBeTruthy();
 
+  const now = new Date();
+  const memoryDate = `2024-${String(now.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    now.getUTCDate(),
+  ).padStart(2, '0')}`;
+  const monthLabel = new Intl.DateTimeFormat('en', { month: 'short', timeZone: 'UTC' }).format(
+    new Date(`${memoryDate}T00:00:00.000Z`),
+  );
+  const yearsAgo = now.getUTCFullYear() - 2024;
+
   const created = await page.request.post(`${API}/memories`, {
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     data: {
       title: 'Lisbon sunset',
       description: 'Watched the sunset from the castle and ate pastel de nata.',
-      date: '2024-06-15',
+      date: memoryDate,
       location: 'Lisbon',
       isFavorite: true,
     },
@@ -72,7 +87,14 @@ test('critical memory journeys render and work without console errors', async ({
 
   await page.reload();
   await expect(page.getByText('Lisbon sunset')).toBeVisible();
-  await expect(page.getByText('Memories saved').first()).toBeVisible();
+  const statCard = (label) => page.getByText(label, { exact: true }).locator('..');
+  await expect(statCard('Memories saved')).toContainText('1');
+  await expect(statCard('Favorites')).toContainText('1');
+  await expect(statCard('Media files')).toContainText('0');
+  await expect(statCard('Active months')).toContainText('1');
+  await expect(
+    page.getByRole('button', { name: 'Remove “Lisbon sunset” from favorites' }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByText('Top categories')).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -81,6 +103,9 @@ test('critical memory journeys render and work without console errors', async ({
   await expect(page).toHaveURL(/\/explore$/);
   await expect(page.getByRole('heading', { name: 'Rediscover your memories' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Rediscover your past' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'On this day' })).toBeVisible();
+  await expect(page.getByText('1 memory', { exact: true })).toBeVisible();
+  await expect(page.getByText(`${yearsAgo} years ago`)).toBeVisible();
 
   const yearButton = page.getByRole('button', { name: /^2024/ });
   await expect(yearButton).toBeVisible();
@@ -98,7 +123,7 @@ test('critical memory journeys render and work without console errors', async ({
   await navigateFromShell(page, 'Statistics', testInfo.project.name);
   await expect(page).toHaveURL(/\/statistics$/);
   await expect(page.getByRole('heading', { name: 'The shape of your story' })).toBeVisible();
-  await expect(page.getByRole('img', { name: 'Jun 2024: 1 memory' })).toBeVisible();
+  await expect(page.getByRole('img', { name: `${monthLabel} 2024: 1 memory` })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   // 5. AI assistant answers from the owner's memory and shows its source.
@@ -122,4 +147,8 @@ test('critical memory journeys render and work without console errors', async ({
   await expect(page.getByText('Lisbon sunset')).toBeVisible();
 
   expect(pageErrors, `uncaught page errors: ${pageErrors.join(' | ')}`).toEqual([]);
+  expect(
+    consoleMessages,
+    `console errors/warnings: ${consoleMessages.join(' | ')}`,
+  ).toEqual([]);
 });

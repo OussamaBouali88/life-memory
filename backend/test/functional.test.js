@@ -149,7 +149,7 @@ test('memory journey: create, read, update, list, favorite, category/tag and del
   const categoryResponse = await request('/categories', {
     method: 'POST',
     token,
-    body: { name: 'Travel', color: '#3b82f6' },
+    body: { name: 'Journeys', color: '#3b82f6' },
   });
   assert.equal(categoryResponse.status, 201);
   const category = categoryResponse.data.category;
@@ -259,10 +259,10 @@ test('search and timeline-navigation journey: keyword, filters, sorting and page
   const { token } = await registerUser('search');
 
   const travel = (
-    await request('/categories', { method: 'POST', token, body: { name: 'Travel' } })
+    await request('/categories', { method: 'POST', token, body: { name: 'Voyages' } })
   ).data.category;
   const family = (
-    await request('/categories', { method: 'POST', token, body: { name: 'Family' } })
+    await request('/categories', { method: 'POST', token, body: { name: 'Family dinners' } })
   ).data.category;
   const beach = (await request('/tags', { method: 'POST', token, body: { name: 'beach' } }))
     .data.tag;

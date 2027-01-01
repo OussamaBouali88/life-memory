@@ -13,15 +13,13 @@ import { api, apiErrorMessage } from '../lib/api.js';
 import { fetchAllPages } from '../lib/categories.js';
 import {
   exploreYearRange,
-  formatYearsAgo,
   groupMemoriesByYear,
-  onThisDay,
   pickRandomMemory,
 } from '../lib/explore.js';
 import { buildSearchParams } from '../lib/search.js';
+import { formatMemoryMoment, formatYearsAgo } from '../lib/timeline.js';
 
 const PAGE_SIZE = 10;
-const dateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 const INITIAL_FILTERS = {
   q: '',
@@ -66,7 +64,46 @@ export function ExplorePage() {
   const [rediscoverLoading, setRediscoverLoading] = useState(true);
   const [rediscoverError, setRediscoverError] = useState('');
   const [rediscoverRetry, setRediscoverRetry] = useState(0);
+  const [onThisDayState, setOnThisDayState] = useState({
+    loading: true,
+    error: '',
+    groups: [],
+    total: 0,
+  });
+  const [onThisDayRetry, setOnThisDayRetry] = useState(0);
   const [featuredId, setFeaturedId] = useState(null);
+
+  // On This Day comes from the shared timeline endpoint (LM-253) so undated
+  // memories use their saved date and years stay newest-first.
+  useEffect(() => {
+    let active = true;
+    setOnThisDayState((current) => ({ ...current, loading: true, error: '' }));
+
+    api
+      .get('/api/on-this-day')
+      .then(({ data }) => {
+        if (!active) return;
+        setOnThisDayState({
+          loading: false,
+          error: '',
+          groups: Array.isArray(data?.groups) ? data.groups : [],
+          total: Number(data?.total ?? 0),
+        });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setOnThisDayState({
+          loading: false,
+          error: apiErrorMessage(err, 'Could not load memories from earlier years.'),
+          groups: [],
+          total: 0,
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [onThisDayRetry]);
 
   // Rediscovery (LM-254) needs the full account history, not just one search page.
   useEffect(() => {
@@ -215,7 +252,12 @@ export function ExplorePage() {
   const tagNames = new Map(tags.map((tag) => [tag.id, tag.name]));
 
   const memoryList = allMemories ?? [];
-  const onThisDayMemories = onThisDay(memoryList, new Date());
+  const onThisDayMemories = onThisDayState.groups.flatMap((group) =>
+    (group.memories ?? []).map((memory) => ({
+      ...memory,
+      yearsAgo: group.yearsAgo,
+    })),
+  );
   const yearGroups = groupMemoriesByYear(memoryList);
   const featuredMemory = featuredId
     ? (memoryList.find((memory) => memory.id === featuredId) ?? null)
@@ -326,11 +368,32 @@ export function ExplorePage() {
                     <History className="size-4 text-brand-500 dark:text-brand-300" aria-hidden="true" />
                     On this day
                   </h3>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    {onThisDayMemories.length} {onThisDayMemories.length === 1 ? 'memory' : 'memories'}
-                  </span>
+                  {!onThisDayState.loading ? (
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      {onThisDayState.total}{' '}
+                      {onThisDayState.total === 1 ? 'memory' : 'memories'}
+                    </span>
+                  ) : null}
                 </div>
-                {onThisDayMemories.length === 0 ? (
+                {onThisDayState.loading ? (
+                  <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+                    Looking back through earlier years…
+                  </p>
+                ) : onThisDayState.error ? (
+                  <Alert tone="error">
+                    <span className="flex flex-wrap items-center gap-3">
+                      {onThisDayState.error}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setOnThisDayRetry((key) => key + 1)}
+                      >
+                        Try again
+                      </Button>
+                    </span>
+                  </Alert>
+                ) : onThisDayMemories.length === 0 ? (
                   <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
                     No memories from this day in previous years yet.
                   </p>
@@ -349,9 +412,9 @@ export function ExplorePage() {
                             {formatYearsAgo(memory.yearsAgo)}
                           </span>
                         </div>
-                        {memory.date ? (
+                        {formatMemoryMoment(memory.date ?? memory.createdAt) ? (
                           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                            {dateFormatter.format(new Date(memory.date))}
+                            {formatMemoryMoment(memory.date ?? memory.createdAt)}
                           </p>
                         ) : null}
                         {memory.description ? (
@@ -363,9 +426,9 @@ export function ExplorePage() {
                     ))}
                   </ul>
                 )}
-                {onThisDayMemories.length > 4 ? (
+                {onThisDayState.total > 4 ? (
                   <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
-                    Showing 4 of {onThisDayMemories.length} memories from this day.
+                    Showing 4 of {onThisDayState.total} memories from this day.
                   </p>
                 ) : null}
               </Card>
@@ -443,7 +506,7 @@ export function ExplorePage() {
                   {featuredMemory.date ? (
                     <span className="inline-flex items-center gap-1">
                       <CalendarDays className="size-3.5" aria-hidden="true" />
-                      {dateFormatter.format(new Date(featuredMemory.date))}
+                      {formatMemoryMoment(featuredMemory.date)}
                     </span>
                   ) : null}
                   {featuredMemory.location ? (
@@ -755,7 +818,7 @@ export function ExplorePage() {
                         {memory.date ? (
                           <span className="inline-flex items-center gap-1">
                             <CalendarDays className="size-3.5" aria-hidden="true" />
-                            {dateFormatter.format(new Date(memory.date))}
+                            {formatMemoryMoment(memory.date)}
                           </span>
                         ) : null}
                         {memory.location ? (

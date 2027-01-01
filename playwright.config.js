@@ -69,6 +69,9 @@ export default defineConfig({
       timeout: 60_000,
     },
   ],
+  // Chrome and Edge use system installations (channel), not Playwright's
+  // bundled browsers. Select a subset with `--project=firefox-desktop` where
+  // they are not installed.
   projects: [
     {
       name: 'chrome-desktop',

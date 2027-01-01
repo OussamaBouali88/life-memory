@@ -26,9 +26,9 @@ import {
   topCategories,
 } from '../lib/dashboard.js';
 import { formatMonth } from '../lib/statistics.js';
+import { formatMemoryMoment } from '../lib/timeline.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
-const memoryDateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeZone: 'UTC' });
 
 const STAT_ICONS = {
   memories: NotebookPen,
@@ -349,7 +349,7 @@ export function DashboardPage() {
                       {memory.date && (
                         <span className="inline-flex items-center gap-1">
                           <CalendarDays className="size-3.5" aria-hidden="true" />
-                          {memoryDateFormatter.format(new Date(memory.date))}
+                          {formatMemoryMoment(memory.date)}
                         </span>
                       )}
                       {memory.location && (

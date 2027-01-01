@@ -312,9 +312,10 @@ keyword/natural search and filters, chronological/year navigation, AI Q&A and st
 
 `npm run test:e2e` runs the Playwright journey on Chrome, Edge and Firefox at desktop (1280×800)
 and mobile (390×844) viewports against an isolated backend and Vite dev server. Install the
-Playwright browsers once with `npx playwright install chromium firefox`; Chrome and Edge use the
-system installations. See [docs/cross-browser-testing.md](./docs/cross-browser-testing.md) for the
-matrix and latest results.
+Playwright browser once with `npx playwright install firefox`; Chrome and Edge use the system
+installations. On machines without Chrome or Edge (common on Linux/CI), run a subset such
+as `npm run test:e2e -- --project=firefox-desktop --project=firefox-mobile`. See
+[docs/cross-browser-testing.md](./docs/cross-browser-testing.md) for the matrix and latest results.
 
 ### Transactional email (LM-227)
 
