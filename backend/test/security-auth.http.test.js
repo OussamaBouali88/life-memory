@@ -119,6 +119,7 @@ test('unauthenticated requests are rejected before handlers on every protected r
     ['GET', `/conversations/${id}/messages`],
     ['POST', `/conversations/${id}/messages`, { content: 'No auth' }],
     ['GET', '/search'],
+    ['GET', '/timeline'],
     ['GET', '/statistics'],
   ];
 

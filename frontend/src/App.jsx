@@ -1,4 +1,4 @@
-import { CalendarDays, NotebookPen } from 'lucide-react';
+import { NotebookPen } from 'lucide-react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout.jsx';
 import { ProtectedRoute } from './components/ProtectedRoute.jsx';
@@ -16,6 +16,7 @@ import { RegisterPage } from './pages/RegisterPage.jsx';
 import { ResetPasswordPage } from './pages/ResetPasswordPage.jsx';
 import { StatisticsPage } from './pages/StatisticsPage.jsx';
 import { TagsPage } from './pages/TagsPage.jsx';
+import { TimelinePage } from './pages/TimelinePage.jsx';
 import { VerifyEmailPage } from './pages/VerifyEmailPage.jsx';
 
 export default function App() {
@@ -59,21 +60,7 @@ export default function App() {
                 />
               }
             />
-            <Route
-              path="timeline"
-              element={
-                <ComingSoonPage
-                  title="Timeline"
-                  description="Walk through your life week by week, month by month, year by year."
-                  Icon={CalendarDays}
-                  items={[
-                    'Weekly, monthly and yearly perspectives',
-                    'Date and year navigation that remembers where you were',
-                    '“On this day” highlights from your past',
-                  ]}
-                />
-              }
-            />
+            <Route path="timeline" element={<TimelinePage />} />
             <Route path="assistant" element={<AssistantPage />} />
             <Route path="explore" element={<ExplorePage />} />
             <Route path="statistics" element={<StatisticsPage />} />

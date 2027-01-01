@@ -164,6 +164,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | GET | `/api/memories/:memoryId/media/:mediaId/file` | ✅ | Stream a private media file (owner only) (LM-276) |
 | DELETE | `/api/memories/:memoryId/media/:mediaId` | ✅ | Delete a media file and its stored bytes (LM-245) |
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
+| GET | `/api/timeline` | ✅ | Memories saved on a UTC calendar day, newest first (LM-250) |
 | GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
 
 ### Scaffolded resources (LM-222)
@@ -274,6 +275,15 @@ candidates with the owner's filtered memories. Semantic search fails closed with
 
 `npm test -w @life-memory/frontend` covers the frontend query-param helper.
 
+## Timeline (LM-250)
+
+`GET /api/timeline?date=YYYY-MM-DD` returns the signed-in user's memories saved on that UTC
+calendar day (defaulting to today), newest first. Memories without a `date` belong to the day
+they were saved (`createdAt`). The endpoint requires the Bearer token, validates `date` with the
+shared calendar-day schema (`400` for impossible dates) and is owner-scoped. The `/timeline`
+screen lists one day at a time with previous/next-day and Today navigation plus loading,
+error/retry and empty states. See [docs/timeline.md](./docs/timeline.md).
+
 ## Security tests (LM-282)
 
 ```bash
@@ -310,7 +320,8 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/reset-password?token=…` | Public | Choose a new password |
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
-| `/memories`, `/timeline` | ✅ | Navigation placeholders for later sprints |
+| `/memories` | ✅ | Navigation placeholder for a later sprint |
+| `/timeline` | ✅ | Day-by-day timeline with previous/next-day and Today navigation (LM-250) |
 | `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
 | `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |
