@@ -7,6 +7,8 @@ import {
   formatMemoryMoment,
   formatPeriodLabel,
   isCalendarDay,
+  parseTimelineJump,
+  resolveTimelineParams,
   shiftTimelineDate,
   stepTimelinePeriod,
   todayCalendarDay,
@@ -144,4 +146,93 @@ test('formatMemoryMoment formats UTC labels', () => {
   assert.match(formatMemoryMoment('2025-03-05T18:30:00.000Z'), /^Mar 5, 2025, 6:30\sPM$/);
   assert.equal(formatMemoryMoment(null), '');
   assert.equal(formatMemoryMoment('not-a-date'), '');
+});
+
+test('resolveTimelineParams reads valid URL params and falls back safely', () => {
+  const today = '2026-03-05';
+
+  assert.deepEqual(resolveTimelineParams(new URLSearchParams(), today), {
+    view: 'day',
+    date: today,
+    anchorDay: 5,
+  });
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=month&date=2024-02-29'), today),
+    { view: 'month', date: '2024-02-29', anchorDay: 29 },
+  );
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=decade&date=2025-02-30'), today),
+    { view: 'day', date: today, anchorDay: 5 },
+  );
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=year&date=2024-02-30'), today),
+    { view: 'year', date: today, anchorDay: 5 },
+  );
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=week&date=not-a-date'), today),
+    { view: 'week', date: today, anchorDay: 5 },
+  );
+});
+
+test('resolveTimelineParams keeps a preserved anchor day only when it is valid', () => {
+  const today = '2026-03-05';
+
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=month&date=2025-02-28&anchorDay=31'), today),
+    { view: 'month', date: '2025-02-28', anchorDay: 31 },
+  );
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=year&date=2025-02-28&anchorDay=31'), today),
+    { view: 'year', date: '2025-02-28', anchorDay: 31 },
+  );
+
+  // An anchor smaller than the current day, out of range, or non-numeric is ignored.
+  for (const raw of ['12', '0', '32', '31x', '']) {
+    const params = new URLSearchParams(`view=month&date=2025-02-28&anchorDay=${raw}`);
+    assert.deepEqual(
+      resolveTimelineParams(params, today),
+      { view: 'month', date: '2025-02-28', anchorDay: 28 },
+      `anchorDay=${raw}`,
+    );
+  }
+
+  // Day/week views reset the anchor to the day actually selected.
+  assert.deepEqual(
+    resolveTimelineParams(new URLSearchParams('view=day&date=2025-01-15&anchorDay=31'), today),
+    { view: 'day', date: '2025-01-15', anchorDay: 15 },
+  );
+});
+
+test('parseTimelineJump jumps to a date in the current view or a year in year view', () => {
+  assert.deepEqual(parseTimelineJump('2025-03-05', 'week'), {
+    status: 'valid',
+    view: 'week',
+    date: '2025-03-05',
+  });
+  assert.deepEqual(parseTimelineJump('  2024-02-29  ', 'month'), {
+    status: 'valid',
+    view: 'month',
+    date: '2024-02-29',
+  });
+  assert.deepEqual(parseTimelineJump('2023', 'day'), {
+    status: 'valid',
+    view: 'year',
+    date: '2023-01-01',
+  });
+  assert.deepEqual(parseTimelineJump('2026-03-05', 'year'), {
+    status: 'valid',
+    view: 'year',
+    date: '2026-03-05',
+  });
+  assert.deepEqual(parseTimelineJump('2025-03-05', 'unknown'), {
+    status: 'valid',
+    view: 'day',
+    date: '2025-03-05',
+  });
+
+  for (const invalid of ['', '   ', '2025-02-30', '2025-13-01', '05/03/2025', 'abc', '999', '0999', '0999-01-01']) {
+    const result = parseTimelineJump(invalid, 'day');
+    assert.equal(result.status, 'invalid', `expected "${invalid}" to be rejected`);
+    assert.ok(result.error.length > 0);
+  }
 });

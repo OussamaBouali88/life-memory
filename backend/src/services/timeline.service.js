@@ -10,7 +10,7 @@ import {
 import { HttpError } from '../lib/http-error.js';
 
 /**
- * Chronological timeline (LM-250, LM-251).
+ * Chronological timeline and year index (LM-250, LM-251, LM-252).
  *
  * Every query starts from db.listMemoriesByUser(user.id) and re-checks the
  * owner on each row, so a foreign or stale row can never appear in another
@@ -137,4 +137,28 @@ export async function getTimeline(user, { view = 'day', date } = {}, { now = new
   }
 
   return { view, date: anchorDate, period, buckets, total };
+}
+
+/** GET /api/timeline/years — years that contain at least one memory, newest first. */
+export async function listTimelineYears(user) {
+  assertUser(user);
+
+  const memories = (await db.listMemoriesByUser(user.id)).filter(
+    (memory) => memory && memory.userId === user.id,
+  );
+  const counts = new Map();
+
+  for (const memory of memories) {
+    const day = memoryCalendarDay(memory);
+    if (!day) continue;
+    const year = Number(day.slice(0, 4));
+    if (!Number.isInteger(year)) continue;
+    counts.set(year, (counts.get(year) ?? 0) + 1);
+  }
+
+  const years = [...counts.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([year, count]) => ({ year, count }));
+
+  return { years };
 }

@@ -1,12 +1,16 @@
-import { calendarDaySchema } from '@life-memory/shared';
+import { TIMELINE_VIEWS, calendarDaySchema } from '@life-memory/shared';
 
 /**
- * Pure timeline helpers for the day, week, month and year views (LM-250, LM-251).
+ * Pure timeline helpers for the day, week, month and year views (LM-250..LM-252).
  *
  * Calendar days are YYYY-MM-DD strings in UTC, mirroring the backend
  * (backend/src/lib/calendar-day.js). Formatting pins `timeZone: 'UTC'` so a
  * memory never drifts to another day for viewers in negative UTC offsets.
  */
+
+const YEAR_PATTERN = /^\d{4}$/;
+const MIN_JUMP_YEAR = 1000;
+const MAX_JUMP_YEAR = 9999;
 
 const fullDayFormatter = new Intl.DateTimeFormat('en', {
   weekday: 'long',
@@ -211,4 +215,61 @@ export function formatMemoryMoment(value) {
   if (Number.isNaN(date.getTime())) return '';
   const dateOnly = date.getUTCHours() === 0 && date.getUTCMinutes() === 0;
   return (dateOnly ? dateFormatter : dateTimeFormatter).format(date);
+}
+
+/**
+ * Resolve the Timeline page state from the URL (?view=&date=&anchorDay=).
+ * Unknown or malformed values fall back to the day view anchored on `today`,
+ * so a hand-edited URL never sends invalid params to the API.
+ *
+ * `anchorDay` carries the preferred day-of-month across month/year steps that
+ * clamped to a shorter month (Feb 28 with anchorDay=31), so the following
+ * step lands on Mar 31 rather than drifting to Mar 28.
+ */
+export function resolveTimelineParams(searchParams, today = todayCalendarDay()) {
+  const fallbackToday = isCalendarDay(today) ? today : todayCalendarDay();
+  const rawView = searchParams?.get?.('view');
+  const rawDate = searchParams?.get?.('date');
+  const view = TIMELINE_VIEWS.includes(rawView) ? rawView : 'day';
+  const date = isCalendarDay(rawDate) ? rawDate : fallbackToday;
+
+  const actualDay = dayOfMonth(date);
+  const rawAnchorDay = searchParams?.get?.('anchorDay');
+  let anchorDay = actualDay;
+  if ((view === 'month' || view === 'year') && /^\d{1,2}$/.test(rawAnchorDay ?? '')) {
+    const parsedAnchor = Number(rawAnchorDay);
+    if (parsedAnchor >= actualDay && parsedAnchor <= 31) anchorDay = parsedAnchor;
+  }
+
+  return { view, date, anchorDay };
+}
+
+/**
+ * Parse the "Jump to date or year" input (LM-252).
+ * - A full date keeps the current view and anchors on that day.
+ * - A bare year switches to the year view on January 1 of that year.
+ */
+export function parseTimelineJump(raw, currentView = 'day') {
+  const value = String(raw ?? '').trim();
+  if (!value) {
+    return { status: 'invalid', error: 'Enter a date (YYYY-MM-DD) or a year (YYYY).' };
+  }
+
+  if (YEAR_PATTERN.test(value)) {
+    const year = Number(value);
+    if (year < MIN_JUMP_YEAR || year > MAX_JUMP_YEAR) {
+      return { status: 'invalid', error: 'Enter a year between 1000 and 9999.' };
+    }
+    return { status: 'valid', view: 'year', date: `${value}-01-01` };
+  }
+
+  const year = Number(value.slice(0, 4));
+  if (!isCalendarDay(value) || year < MIN_JUMP_YEAR || year > MAX_JUMP_YEAR) {
+    return { status: 'invalid', error: 'Enter a real date like 2025-03-05, or a year like 2025.' };
+  }
+  return {
+    status: 'valid',
+    view: TIMELINE_VIEWS.includes(currentView) ? currentView : 'day',
+    date: value,
+  };
 }

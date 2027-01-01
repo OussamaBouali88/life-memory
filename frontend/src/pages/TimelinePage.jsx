@@ -1,34 +1,39 @@
 import { TIMELINE_VIEW_OPTIONS } from '@life-memory/shared';
 import { CalendarDays, ChevronLeft, ChevronRight, Heart, MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Alert } from '../components/ui/Alert.jsx';
 import { Button } from '../components/ui/Button.jsx';
 import { Card } from '../components/ui/Card.jsx';
+import { Input } from '../components/ui/Input.jsx';
 import { api, apiErrorMessage } from '../lib/api.js';
 import {
   dayOfMonth,
   formatBucketLabel,
   formatMemoryMoment,
   formatPeriodLabel,
+  parseTimelineJump,
+  resolveTimelineParams,
   stepTimelinePeriod,
   todayCalendarDay,
 } from '../lib/timeline.js';
 
 /**
- * Timeline page (LM-250, LM-251).
+ * Timeline page (LM-250..LM-252).
  *
- * Shows the signed-in user's memories in Day, Week, Month and Year views with
- * period-aware previous/next and Today navigation, plus loading, error/retry
- * and empty states. The API is owner-scoped, so only the current user's
- * memories can appear.
+ * Shows the signed-in user's memories in Day, Week, Month and Year views,
+ * remembers the view/date in the URL, and jumps straight to a date or year.
+ * The API is owner-scoped, so only the current user's memories can appear.
  */
 export function TimelinePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const today = todayCalendarDay();
-  const [view, setView] = useState('day');
-  const [date, setDate] = useState(today);
-  const [anchorDay, setAnchorDay] = useState(() => dayOfMonth(today));
+  const { view, date, anchorDay } = resolveTimelineParams(searchParams, today);
+
   const [reloadKey, setReloadKey] = useState(0);
+  const [jumpInput, setJumpInput] = useState('');
+  const [jumpError, setJumpError] = useState('');
+  const [years, setYears] = useState([]);
 
   // Responses are tagged with the request they belong to, so the previous
   // period's memories never flash while the next period is loading.
@@ -66,27 +71,73 @@ export function TimelinePage() {
     };
   }, [timelineKey, view, date]);
 
+  // Years that contain at least one memory, for one-click year jumps (LM-252).
+  // This is a convenience layer: if it fails, the date/year input still works.
+  useEffect(() => {
+    let active = true;
+    api
+      .get('/api/timeline/years')
+      .then(({ data: payload }) => {
+        if (active) setYears(Array.isArray(payload?.years) ? payload.years : []);
+      })
+      .catch(() => {
+        if (active) setYears([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
   const timelineLoading = timelineState.key !== timelineKey || timelineState.loading;
   const timeline = timelineLoading ? null : timelineState.data;
   const timelineError = timelineLoading ? '' : timelineState.error;
 
+  function updateParams(nextView, nextDate, nextAnchorDay) {
+    const next = { view: nextView, date: nextDate };
+    if (
+      (nextView === 'month' || nextView === 'year') &&
+      nextAnchorDay !== dayOfMonth(nextDate)
+    ) {
+      next.anchorDay = String(nextAnchorDay);
+    }
+    setSearchParams(next);
+  }
+
   function changeView(nextView) {
     if (nextView === view) return;
-    setView(nextView);
-    if (nextView === 'day' || nextView === 'week') {
-      setAnchorDay(dayOfMonth(date));
-    }
+    setJumpError('');
+    const nextAnchorDay =
+      nextView === 'day' || nextView === 'week' ? dayOfMonth(date) : anchorDay;
+    updateParams(nextView, date, nextAnchorDay);
   }
 
   function stepPeriod(amount) {
+    setJumpError('');
     const next = stepTimelinePeriod(view, date, amount, anchorDay);
-    setDate(next.date);
-    setAnchorDay(next.anchorDay);
+    updateParams(view, next.date, next.anchorDay);
   }
 
   function goToToday() {
-    setDate(today);
-    setAnchorDay(dayOfMonth(today));
+    setJumpError('');
+    updateParams(view, today, dayOfMonth(today));
+  }
+
+  function jumpToYear(year) {
+    setJumpError('');
+    updateParams('year', `${String(year).padStart(4, '0')}-01-01`, 1);
+  }
+
+  function handleJump(event) {
+    event.preventDefault();
+    const result = parseTimelineJump(jumpInput, view);
+    if (result.status !== 'valid') {
+      setJumpError(result.error);
+      return;
+    }
+    setJumpError('');
+    setJumpInput('');
+    updateParams(result.view, result.date, dayOfMonth(result.date));
   }
 
   function retry() {
@@ -120,30 +171,59 @@ export function TimelinePage() {
       </header>
 
       <Card className="p-4 sm:p-5">
-        <div role="group" aria-label="Timeline view">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
-            View
-          </span>
-          <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-100 p-1 dark:bg-white/10">
-            {TIMELINE_VIEW_OPTIONS.map((option) => {
-              const active = view === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => changeView(option.value)}
-                  className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
-                    active
-                      ? 'bg-surface-0 text-brand-700 shadow-sm dark:bg-brand-500/25 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div role="group" aria-label="Timeline view">
+            <span className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+              View
+            </span>
+            <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-surface-100 p-1 dark:bg-white/10">
+              {TIMELINE_VIEW_OPTIONS.map((option) => {
+                const active = view === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => changeView(option.value)}
+                    className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
+                      active
+                        ? 'bg-surface-0 text-brand-700 shadow-sm dark:bg-brand-500/25 dark:text-white'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
+
+          <form onSubmit={handleJump} noValidate className="w-full lg:w-96">
+            <label
+              htmlFor="timeline-jump"
+              className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200"
+            >
+              Jump to date or year
+            </label>
+            <div className="flex items-start gap-2">
+              <Input
+                id="timeline-jump"
+                icon={CalendarDays}
+                placeholder={view === 'year' ? 'Year, e.g. 2025' : 'YYYY-MM-DD or year'}
+                autoComplete="off"
+                value={jumpInput}
+                error={jumpError}
+                onChange={(event) => {
+                  setJumpInput(event.target.value);
+                  if (jumpError) setJumpError('');
+                }}
+                className="min-w-0 flex-1"
+              />
+              <Button type="submit" className="shrink-0">
+                Jump
+              </Button>
+            </div>
+          </form>
         </div>
 
         <div className="mt-4 flex flex-col gap-3 border-t border-slate-200/70 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-white/10">
@@ -187,6 +267,35 @@ export function TimelinePage() {
             Today
           </Button>
         </div>
+
+        {years.length > 0 ? (
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-4 dark:border-white/10">
+            <span className="text-xs font-medium tracking-wide text-slate-500 uppercase dark:text-slate-400">
+              Years with memories
+            </span>
+            {years.map(({ year, count }) => {
+              const yearLabel = String(year).padStart(4, '0');
+              const active = view === 'year' && date.slice(0, 4) === yearLabel;
+              return (
+                <button
+                  key={yearLabel}
+                  type="button"
+                  aria-pressed={active}
+                  aria-label={`${yearLabel}: ${count} ${count === 1 ? 'memory' : 'memories'}`}
+                  title={`${count} ${count === 1 ? 'memory' : 'memories'} in ${yearLabel}`}
+                  onClick={() => jumpToYear(year)}
+                  className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none ${
+                    active
+                      ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-200'
+                      : 'border-slate-200 bg-surface-0 text-slate-600 hover:bg-surface-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5'
+                  }`}
+                >
+                  {yearLabel}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
       </Card>
 
       {summary ? (

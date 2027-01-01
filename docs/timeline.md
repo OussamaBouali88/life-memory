@@ -1,4 +1,4 @@
-# Timeline (LM-250, LM-251)
+# Timeline (LM-250, LM-251, LM-252)
 
 The Timeline screen (`/timeline`) walks through the signed-in user's own memories day by day,
 week by week, month by month and year by year.
@@ -7,6 +7,7 @@ week by week, month by month and year by year.
 | --- | --- |
 | LM-250 | Timeline page listing memories chronologically, anchored on today with previous/next day navigation |
 | LM-251 | Day, week, month and year views with a view switcher and period-aware navigation |
+| LM-252 | Jump to date or year, years-with-memories chips and URL-persisted view/date |
 
 ## API contract
 
@@ -59,6 +60,17 @@ Period navigation changes the anchor by one unit of the active view. The fronten
 original day-of-month across month and year steps, so clamping in a shorter month does not drift
 (Jan 31 → Feb 28 → Mar 31; Feb 29 → Feb 28 → … → Feb 29 in the next leap year).
 
+### Year index (LM-252)
+
+`GET /api/timeline/years` requires the Bearer token and returns the years in which the signed-in
+user has at least one memory, newest first, with the memory count for each year:
+
+```json
+{ "years": [{ "year": 2025, "count": 12 }, { "year": 2024, "count": 4 }] }
+```
+
+It is owner-scoped like `/api/timeline` and drives the **Years with memories** chips on the page.
+
 ## Frontend
 
 `frontend/src/pages/TimelinePage.jsx` replaces the `/timeline` placeholder:
@@ -69,6 +81,18 @@ original day-of-month across month and year steps, so clamping in a shorter mont
   current UTC day in the active view. The heading shows relative day labels for today, yesterday
   and tomorrow, the ISO week range for weeks, the month and year for months, and the year for
   years.
+- **Jump to date or year** — the input accepts a real date (`YYYY-MM-DD`, staying in the current
+  view and anchoring on that day) or a four-digit year (`YYYY`, switching to the year view on
+  January 1). Invalid input shows an inline error and never calls the API; years outside
+  1000–9999 are rejected.
+- **Year chips** — one clickable chip per year returned by `GET /api/timeline/years`, switching to
+  the year view on that year. The chips are a convenience layer: if the request fails, the input
+  still works.
+- **URL persistence** — the active `view` and `date` are stored in the query string
+  (`/timeline?view=month&date=2025-02-28`), so reloading or sharing the URL restores the same
+  period. When a month/year step clamped to a shorter month, `anchorDay` stores the preferred
+  day-of-month (`/timeline?view=month&date=2025-02-28&anchorDay=31`) so the next step still lands
+  on March 31. Invalid or unknown params fall back to the day view anchored on today.
 - **Memories** — the day view lists that day's memories; week, month and year views render
   non-empty day/month sections in chronological order. Every item shows title, moment, optional
   location, favorite badge and a clamped description.
@@ -76,13 +100,13 @@ original day-of-month across month and year steps, so clamping in a shorter mont
   from a previously selected period (responses are tagged with the request they belong to).
 
 `frontend/src/lib/timeline.js` holds the pure helpers (UTC day arithmetic, anchor-preserving
-period stepping, period/bucket labels and moment formatting) with unit tests in
-`frontend/test/timeline.test.js`.
+period stepping, URL state resolution, jump parsing, period/bucket labels and moment formatting)
+with unit tests in `frontend/test/timeline.test.js`.
 
 ## Security and validation
 
-- `requireAuth` runs at router level for `/api/timeline`; the route is listed in
-  `backend/test/security-auth.http.test.js` for the 401 inventory.
+- `requireAuth` runs at router level for `/api/timeline` and `/api/timeline/years`; both routes
+  are listed in `backend/test/security-auth.http.test.js` for the 401 inventory.
 - `timelineQuerySchema` validates `view` and real calendar dates using the shared
   `calendarDaySchema` (`shared/src/schemas/calendar.js`), so impossible dates such as
   `2026-02-30` are rejected with `400`.
@@ -92,8 +116,9 @@ period stepping, period/bucket labels and moment formatting) with unit tests in
 ## Tests
 
 - `backend/test/timeline.test.js` — day/week/month/year bucketing, ISO week boundaries crossing
-  month and year, leap-day February, year-view months, newest-first ordering with `createdAt`
-  fallback, injected-clock default view/date, authentication, view/date validation and
-  cross-account isolation.
+  month and year, leap-day February, year-view months, years index counts and ordering,
+  newest-first ordering with `createdAt` fallback, injected-clock default view/date,
+  authentication, view/date validation and cross-account isolation.
 - `frontend/test/timeline.test.js` — UTC helpers, period shifting, the two-step anchor test
-  (Jan 31 → Feb 28 → Mar 31), period and bucket labels, and moment formatting.
+  (Jan 31 → Feb 28 → Mar 31), URL state resolution including `anchorDay`, jump parsing, period
+  and bucket labels, and moment formatting.

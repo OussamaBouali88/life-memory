@@ -260,6 +260,33 @@ test('year view returns twelve month buckets and separates years cleanly', async
   assert.equal(response.body.total, 3);
 });
 
+test('years index lists years with memories, newest first', async () => {
+  const alice = await makeUser('timeline-years');
+  const bob = await makeUser('timeline-years-other');
+  const token = signAccessToken(alice);
+
+  await seedMemory(alice.id, { title: 'Older', date: '2023-07-04T00:00:00.000Z' });
+  await seedMemory(alice.id, { title: '2024 one', date: '2024-01-10T00:00:00.000Z' });
+  await seedMemory(alice.id, { title: '2024 two', date: '2024-05-20T00:00:00.000Z' });
+  await seedMemory(alice.id, { title: 'Saved 2021', createdAt: '2021-09-09T09:00:00.000Z' });
+  await seedMemory(bob.id, { title: 'Foreign', date: '2022-02-02T00:00:00.000Z' });
+
+  const response = await request('/timeline/years', { token });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, {
+    years: [
+      { year: 2024, count: 2 },
+      { year: 2023, count: 1 },
+      { year: 2021, count: 1 },
+    ],
+  });
+
+  const empty = await makeUser('timeline-years-empty');
+  const emptyResponse = await request('/timeline/years', { token: signAccessToken(empty) });
+  assert.equal(emptyResponse.status, 200);
+  assert.deepEqual(emptyResponse.body, { years: [] });
+});
+
 test('default view and date resolve to day and server UTC today (injected clock)', async () => {
   const alice = await makeUser('timeline-default-date');
   const { getTimeline } = await import('../src/services/timeline.service.js');
@@ -281,7 +308,7 @@ test('timeline endpoint requires auth and validates view and calendar dates', as
   const alice = await makeUser('timeline-validation');
   const token = signAccessToken(alice);
 
-  for (const path of ['/timeline', '/timeline?view=week']) {
+  for (const path of ['/timeline', '/timeline?view=week', '/timeline/years']) {
     const response = await request(path);
     assert.equal(response.status, 401, path);
     assert.deepEqual(response.body, { error: 'Authentication required' });
