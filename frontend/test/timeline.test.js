@@ -5,7 +5,9 @@ import {
   dayOfMonth,
   formatBucketLabel,
   formatMemoryMoment,
+  formatMonthDay,
   formatPeriodLabel,
+  formatYearsAgo,
   isCalendarDay,
   parseTimelineJump,
   resolveTimelineParams,
@@ -140,7 +142,15 @@ test('formatBucketLabel labels non-empty timeline buckets', () => {
   assert.equal(formatBucketLabel('month', null), '');
 });
 
-test('formatMemoryMoment formats UTC labels', () => {
+test('formatMonthDay, formatYearsAgo and formatMemoryMoment format UTC labels', () => {
+  assert.equal(formatMonthDay('2026-03-05'), 'March 5');
+  assert.equal(formatMonthDay('bad'), '');
+
+  assert.equal(formatYearsAgo(1), '1 year ago');
+  assert.equal(formatYearsAgo(3), '3 years ago');
+  assert.equal(formatYearsAgo(0), '');
+  assert.equal(formatYearsAgo(1.5), '');
+
   assert.equal(formatMemoryMoment('2025-03-05T00:00:00.000Z'), 'Mar 5, 2025');
   assert.equal(formatMemoryMoment('2025-03-05'), 'Mar 5, 2025');
   assert.match(formatMemoryMoment('2025-03-05T18:30:00.000Z'), /^Mar 5, 2025, 6:30\sPM$/);

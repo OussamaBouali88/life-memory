@@ -16,3 +16,8 @@ export const timelineQuerySchema = z.object({
   view: z.enum(TIMELINE_VIEWS).default('day'),
   date: calendarDaySchema.optional(),
 });
+
+/** GET /api/on-this-day query params (LM-253). */
+export const onThisDayQuerySchema = z.object({
+  date: calendarDaySchema.optional(),
+});

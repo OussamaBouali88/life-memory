@@ -8,3 +8,8 @@ export async function getTimeline(req, res) {
 export async function listTimelineYears(req, res) {
   res.json(await timelineService.listTimelineYears(req.user));
 }
+
+export async function getOnThisDay(req, res) {
+  const result = await timelineService.getOnThisDay(req.user, res.locals.query);
+  res.json(result);
+}

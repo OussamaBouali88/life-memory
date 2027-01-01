@@ -35,6 +35,11 @@ const shortMonthDayFormatter = new Intl.DateTimeFormat('en', {
   day: 'numeric',
   timeZone: 'UTC',
 });
+const monthDayFormatter = new Intl.DateTimeFormat('en', {
+  month: 'long',
+  day: 'numeric',
+  timeZone: 'UTC',
+});
 const monthNameFormatter = new Intl.DateTimeFormat('en', {
   month: 'long',
   timeZone: 'UTC',
@@ -203,6 +208,17 @@ export function formatBucketLabel(view, bucket) {
   if (view === 'week' || view === 'month') return shortDayFormatter.format(date);
   if (view === 'day') return fullDayFormatter.format(date);
   return '';
+}
+
+/** "March 5" for the "On this day" subtitle (LM-253). */
+export function formatMonthDay(day) {
+  return isCalendarDay(day) ? monthDayFormatter.format(parseDay(day)) : '';
+}
+
+/** "1 year ago" / "3 years ago" for On This Day groups (LM-253). */
+export function formatYearsAgo(yearsAgo) {
+  if (!Number.isInteger(yearsAgo) || yearsAgo < 1) return '';
+  return yearsAgo === 1 ? '1 year ago' : `${yearsAgo} years ago`;
 }
 
 /**

@@ -31,6 +31,7 @@ bodies, query strings and path params never choose the owner.
 | `GET /api/search` | `requireAuth` | candidates from `listMemoriesByUser`; labels owner-scoped | `searchQuerySchema` (query) |
 | `GET /api/timeline` | `requireAuth` | `listMemoriesByUser(user.id)` re-checked per row | `timelineQuerySchema` (query: `view`, calendar `date`) |
 | `GET /api/timeline/years` | `requireAuth` | `listMemoriesByUser(user.id)` re-checked per row | no input |
+| `GET /api/on-this-day` | `requireAuth` | `listMemoriesByUser(user.id)` re-checked per row | `onThisDayQuerySchema` (query: calendar `date`) |
 | `GET /api/statistics` | `requireAuth` | `...ByUser(user.id)` aggregates | no input |
 | `GET/PUT /api/privacy/ai` | `requireAuth` | `req.user.id` only | `aiPrivacyUpdateSchema` (strict) |
 | `GET/POST /api/conversations`, `GET/POST /api/conversations/:id/messages` | `requireAuth` | `...ForUser` / `...ForConversation(id, userId)` inside serialized writes | `createConversationSchema`, `sendMessageSchema`, `idParamSchema` |

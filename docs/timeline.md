@@ -1,13 +1,14 @@
-# Timeline (LM-250, LM-251, LM-252)
+# Timeline (LM-250, LM-251, LM-252, LM-253)
 
 The Timeline screen (`/timeline`) walks through the signed-in user's own memories day by day,
-week by week, month by month and year by year.
+week by week, month by month and year by year, with an "On this day" look-back at earlier years.
 
 | Ticket | Delivered |
 | --- | --- |
 | LM-250 | Timeline page listing memories chronologically, anchored on today with previous/next day navigation |
 | LM-251 | Day, week, month and year views with a view switcher and period-aware navigation |
 | LM-252 | Jump to date or year, years-with-memories chips and URL-persisted view/date |
+| LM-253 | "On this day" panel and `GET /api/on-this-day` endpoint for same month-day memories from earlier years |
 
 ## API contract
 
@@ -71,6 +72,35 @@ user has at least one memory, newest first, with the memory count for each year:
 
 It is owner-scoped like `/api/timeline` and drives the **Years with memories** chips on the page.
 
+### On this day (LM-253)
+
+`GET /api/on-this-day?date=YYYY-MM-DD` returns the signed-in user's memories whose UTC
+month-day matches the anchor day (default today) **from earlier years only** — the anchor year
+and future years are excluded. It uses the same `date` validation and owner scoping as
+`/api/timeline`.
+
+```json
+{
+  "date": "2026-03-05",
+  "groups": [
+    {
+      "year": 2025,
+      "yearsAgo": 1,
+      "memories": [{ "id": "…", "title": "…", "date": "…", "createdAt": "…" }]
+    }
+  ],
+  "total": 1
+}
+```
+
+- **Groups** are ordered newest year first; each carries `year`, `yearsAgo` (`anchorYear - year`)
+  and its `memories`, newest first by the same ordering as the timeline.
+- Memories without a `date` match on their `createdAt` day, like the timeline day key.
+- `total` is the number of memories across all groups. An anchor day with no earlier matches
+  returns `{ date, groups: [], total: 0 }`.
+- Leap day (`02-29`) only matches earlier leap years because the comparison is on the exact
+  `MM-DD` suffix of the UTC calendar day.
+
 ## Frontend
 
 `frontend/src/pages/TimelinePage.jsx` replaces the `/timeline` placeholder:
@@ -96,19 +126,23 @@ It is owner-scoped like `/api/timeline` and drives the **Years with memories** c
 - **Memories** — the day view lists that day's memories; week, month and year views render
   non-empty day/month sections in chronological order. Every item shows title, moment, optional
   location, favorite badge and a clamped description.
+- **On this day** — a panel below the timeline follows the selected date's month-day, groups
+  earlier years, labels how many years ago each group is, and has its own loading, error/retry
+  and empty states. It requests `/api/on-this-day` independently of `/api/timeline`.
 - **States** — loading, error with retry, and empty-period messages never present stale data
   from a previously selected period (responses are tagged with the request they belong to).
 
 `frontend/src/lib/timeline.js` holds the pure helpers (UTC day arithmetic, anchor-preserving
-period stepping, URL state resolution, jump parsing, period/bucket labels and moment formatting)
-with unit tests in `frontend/test/timeline.test.js`.
+period stepping, URL state resolution, jump parsing, period/bucket/On-This-Day labels and moment
+formatting) with unit tests in `frontend/test/timeline.test.js`.
 
 ## Security and validation
 
-- `requireAuth` runs at router level for `/api/timeline` and `/api/timeline/years`; both routes
-  are listed in `backend/test/security-auth.http.test.js` for the 401 inventory.
-- `timelineQuerySchema` validates `view` and real calendar dates using the shared
-  `calendarDaySchema` (`shared/src/schemas/calendar.js`), so impossible dates such as
+- `requireAuth` runs at router level for `/api/timeline`, `/api/timeline/years` and
+  `/api/on-this-day`; all three routes are listed in `backend/test/security-auth.http.test.js`
+  for the 401 inventory.
+- `timelineQuerySchema` and `onThisDayQuerySchema` validate `view` and real calendar dates using
+  the shared `calendarDaySchema` (`shared/src/schemas/calendar.js`), so impossible dates such as
   `2026-02-30` are rejected with `400`.
 - The service reads only `db.listMemoriesByUser(user.id)`, re-checks `memory.userId === user.id`
   before grouping, and projects memories to an explicit field list.
@@ -119,6 +153,9 @@ with unit tests in `frontend/test/timeline.test.js`.
   month and year, leap-day February, year-view months, years index counts and ordering,
   newest-first ordering with `createdAt` fallback, injected-clock default view/date,
   authentication, view/date validation and cross-account isolation.
+- `backend/test/on-this-day.test.js` — earlier-years-only matching, grouping/ordering and
+  `yearsAgo`, `createdAt` fallback, leap-day handling, field projection, injected-clock default
+  date, authentication/validation and cross-account isolation.
 - `frontend/test/timeline.test.js` — UTC helpers, period shifting, the two-step anchor test
-  (Jan 31 → Feb 28 → Mar 31), URL state resolution including `anchorDay`, jump parsing, period
-  and bucket labels, and moment formatting.
+  (Jan 31 → Feb 28 → Mar 31), URL state resolution including `anchorDay`, jump parsing, period,
+  bucket and On-This-Day labels, and moment formatting.

@@ -166,6 +166,7 @@ See [docs/refresh-token-rotation.md](./docs/refresh-token-rotation.md).
 | GET | `/api/search` | ✅ | Search memories with filters, sorting and pagination (LM-258/259) |
 | GET | `/api/timeline` | ✅ | Memories grouped by day, week, month or year for the requested anchor day (LM-250/251) |
 | GET | `/api/timeline/years` | ✅ | Years with at least one memory, newest first (LM-252) |
+| GET | `/api/on-this-day` | ✅ | Same month-day memories from earlier years, grouped by year (LM-253) |
 | GET | `/api/statistics` | ✅ | Account-scoped dashboard/statistics aggregates (LM-271) — see [docs/statistics.md](./docs/statistics.md) |
 
 ### Scaffolded resources (LM-222)
@@ -276,17 +277,19 @@ candidates with the owner's filtered memories. Semantic search fails closed with
 
 `npm test -w @life-memory/frontend` covers the frontend query-param helper.
 
-## Timeline (LM-250, LM-251, LM-252)
+## Timeline (LM-250, LM-251, LM-252, LM-253)
 
 `GET /api/timeline?view=day|week|month|year&date=YYYY-MM-DD` returns the signed-in user's own
 memories grouped chronologically into buckets for the requested period (UTC calendar days, with
 days falling back to `createdAt`, `week` running Monday to Sunday and `year` returning twelve
 month buckets). `GET /api/timeline/years` lists the years that contain memories, newest first,
-with per-year counts. Both endpoints require the Bearer token, validate views and dates with the
-shared timeline schemas (`400` for invalid views or impossible dates) and are owner-scoped. The
-`/timeline` screen offers Day/Week/Month/Year views with previous/next and Today navigation,
-jumps to a date or year, years-with-memories chips, URL-persisted view/date/anchor day, and
-loading, error/retry and empty states. See [docs/timeline.md](./docs/timeline.md).
+with per-year counts. `GET /api/on-this-day?date=YYYY-MM-DD` returns same month-day memories
+from earlier years only, grouped newest year first with `yearsAgo`. All endpoints require the
+Bearer token, validate dates with the shared timeline schemas (`400` for invalid views or
+impossible dates) and are owner-scoped. The `/timeline` screen offers Day/Week/Month/Year views
+with previous/next and Today navigation, jumps to a date or year, years-with-memories chips,
+URL-persisted view/date/anchor day, an "On this day" panel, and loading, error/retry and empty
+states. See [docs/timeline.md](./docs/timeline.md).
 
 ## Security tests (LM-282)
 
@@ -325,7 +328,7 @@ required together); the API POSTs `{ from, to, subject, text, html }` as JSON to
 | `/verify-email?token=…` | Public | Confirm an email address |
 | `/dashboard` | ✅ | Dashboard |
 | `/memories` | ✅ | Navigation placeholder for a later sprint |
-| `/timeline` | ✅ | Day/week/month/year timeline with period navigation and date/year jumps (LM-250, LM-251, LM-252) |
+| `/timeline` | ✅ | Day/week/month/year timeline with period navigation, date/year jumps and On This Day panel (LM-250..LM-253) |
 | `/statistics` | ✅ | Account activity, favorites and top categories chart (LM-270) |
 | `/explore` | ✅ | Search, filter and sort your memories (LM-258/259) |
 | `/assistant` | ✅ | Chat interface over the LM-260 conversations API, answered from the user's memories (LM-264/265) |

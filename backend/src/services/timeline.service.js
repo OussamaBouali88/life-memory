@@ -10,7 +10,7 @@ import {
 import { HttpError } from '../lib/http-error.js';
 
 /**
- * Chronological timeline and year index (LM-250, LM-251, LM-252).
+ * Chronological timeline, year index and On This Day (LM-250..LM-253).
  *
  * Every query starts from db.listMemoriesByUser(user.id) and re-checks the
  * owner on each row, so a foreign or stale row can never appear in another
@@ -161,4 +161,45 @@ export async function listTimelineYears(user) {
     .map(([year, count]) => ({ year, count }));
 
   return { years };
+}
+
+/**
+ * GET /api/on-this-day — memories whose month-day matches `date` (default
+ * today) in an earlier year. Groups are ordered newest year first; memories
+ * inside a group follow the same newest-first order as the timeline.
+ */
+export async function getOnThisDay(user, { date } = {}, { now = new Date() } = {}) {
+  assertUser(user);
+
+  const anchorDate = date ?? todayCalendarDay(now);
+  const monthDay = anchorDate.slice(5);
+  const anchorYear = Number(anchorDate.slice(0, 4));
+  const memories = (await db.listMemoriesByUser(user.id)).filter(
+    (memory) => memory && memory.userId === user.id,
+  );
+
+  const byYear = new Map();
+  for (const memory of memories) {
+    const day = memoryCalendarDay(memory);
+    if (!day || day.slice(5) !== monthDay) continue;
+    const year = Number(day.slice(0, 4));
+    if (!Number.isInteger(year) || year >= anchorYear) continue;
+    const list = byYear.get(year) ?? [];
+    list.push(memory);
+    byYear.set(year, list);
+  }
+
+  const groups = [...byYear.entries()]
+    .sort(([a], [b]) => b - a)
+    .map(([year, list]) => ({
+      year,
+      yearsAgo: anchorYear - year,
+      memories: list.sort(compareMemories).map(toTimelineMemory),
+    }));
+
+  return {
+    date: anchorDate,
+    groups,
+    total: groups.reduce((sum, group) => sum + group.memories.length, 0),
+  };
 }

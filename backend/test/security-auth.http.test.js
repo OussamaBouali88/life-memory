@@ -121,6 +121,7 @@ test('unauthenticated requests are rejected before handlers on every protected r
     ['GET', '/search'],
     ['GET', '/timeline'],
     ['GET', '/timeline/years'],
+    ['GET', '/on-this-day'],
     ['GET', '/statistics'],
   ];
 

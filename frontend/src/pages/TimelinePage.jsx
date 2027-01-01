@@ -1,5 +1,5 @@
 import { TIMELINE_VIEW_OPTIONS } from '@life-memory/shared';
-import { CalendarDays, ChevronLeft, ChevronRight, Heart, MapPin } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Heart, History, MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Alert } from '../components/ui/Alert.jsx';
@@ -11,7 +11,9 @@ import {
   dayOfMonth,
   formatBucketLabel,
   formatMemoryMoment,
+  formatMonthDay,
   formatPeriodLabel,
+  formatYearsAgo,
   parseTimelineJump,
   resolveTimelineParams,
   stepTimelinePeriod,
@@ -19,10 +21,11 @@ import {
 } from '../lib/timeline.js';
 
 /**
- * Timeline page (LM-250..LM-252).
+ * Timeline page (LM-250..LM-253).
  *
  * Shows the signed-in user's memories in Day, Week, Month and Year views,
- * remembers the view/date in the URL, and jumps straight to a date or year.
+ * remembers the view/date in the URL, jumps straight to a date or year, and
+ * surfaces earlier-year memories from the same month-day ("On this day").
  * The API is owner-scoped, so only the current user's memories can appear.
  */
 export function TimelinePage() {
@@ -39,6 +42,14 @@ export function TimelinePage() {
   // period's memories never flash while the next period is loading.
   const timelineKey = `${view}:${date}:${reloadKey}`;
   const [timelineState, setTimelineState] = useState({
+    key: '',
+    data: null,
+    loading: true,
+    error: '',
+  });
+
+  const onThisDayKey = `${date}:${reloadKey}`;
+  const [onThisDayState, setOnThisDayState] = useState({
     key: '',
     data: null,
     loading: true,
@@ -71,6 +82,34 @@ export function TimelinePage() {
     };
   }, [timelineKey, view, date]);
 
+  // On This Day is independent of the active view: it follows the date's
+  // month-day across earlier years (LM-253).
+  useEffect(() => {
+    let active = true;
+    const key = onThisDayKey;
+    setOnThisDayState((current) => ({ ...current, key, loading: true, error: '' }));
+
+    api
+      .get('/api/on-this-day', { params: { date } })
+      .then(({ data: payload }) => {
+        if (active) setOnThisDayState({ key, data: payload, loading: false, error: '' });
+      })
+      .catch((err) => {
+        if (active) {
+          setOnThisDayState({
+            key,
+            data: null,
+            loading: false,
+            error: apiErrorMessage(err, 'Could not load memories from earlier years.'),
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [onThisDayKey, date]);
+
   // Years that contain at least one memory, for one-click year jumps (LM-252).
   // This is a convenience layer: if it fails, the date/year input still works.
   useEffect(() => {
@@ -92,6 +131,11 @@ export function TimelinePage() {
   const timelineLoading = timelineState.key !== timelineKey || timelineState.loading;
   const timeline = timelineLoading ? null : timelineState.data;
   const timelineError = timelineLoading ? '' : timelineState.error;
+
+  const onThisDayLoading =
+    onThisDayState.key !== onThisDayKey || onThisDayState.loading;
+  const onThisDay = onThisDayLoading ? null : onThisDayState.data;
+  const onThisDayError = onThisDayLoading ? '' : onThisDayState.error;
 
   function updateParams(nextView, nextDate, nextAnchorDay) {
     const next = { view: nextView, date: nextDate };
@@ -358,6 +402,14 @@ export function TimelinePage() {
           ))}
         </div>
       )}
+
+      <OnThisDayPanel
+        date={date}
+        groups={onThisDay?.groups ?? []}
+        loading={onThisDayLoading}
+        error={onThisDayError}
+        onRetry={retry}
+      />
     </div>
   );
 }
@@ -408,6 +460,62 @@ function MemoryList({ memories }) {
           );
         })}
       </ul>
+    </Card>
+  );
+}
+
+function OnThisDayPanel({ date, groups, loading, error, onRetry }) {
+  return (
+    <Card className="p-5 sm:p-6">
+      <div className="flex items-start gap-3">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-accent-50 text-accent-600 dark:bg-accent-500/15 dark:text-accent-300">
+          <History className="size-5" aria-hidden="true" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">On this day</h2>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+            Memories from {formatMonthDay(date)} in earlier years.
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4">
+        {loading ? (
+          <p role="status" className="text-sm text-slate-500 dark:text-slate-400">
+            Looking back through earlier years…
+          </p>
+        ) : error ? (
+          <Alert tone="error">
+            <p>{error}</p>
+            <Button type="button" variant="secondary" size="sm" className="mt-2" onClick={onRetry}>
+              Try again
+            </Button>
+          </Alert>
+        ) : groups.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Nothing saved on this day in earlier years yet.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            {groups.map((group) => (
+              <section key={group.year} aria-labelledby={`on-this-day-${group.year}`}>
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <h3
+                    id={`on-this-day-${group.year}`}
+                    className="text-sm font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    {group.year}
+                  </h3>
+                  <span className="rounded-full bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">
+                    {formatYearsAgo(group.yearsAgo)}
+                  </span>
+                </div>
+                <MemoryList memories={group.memories} />
+              </section>
+            ))}
+          </div>
+        )}
+      </div>
     </Card>
   );
 }
